@@ -1,0 +1,762 @@
+{
+  "openapi": "3.0.0",
+  "info": {
+    "title": "TredOps MCP Server",
+    "version": "1.0.0",
+    "description": "Model Context Protocol server with tools for trading, memory, time, and more."
+  },
+  "servers": [
+    {
+      "url": "http://localhost:5010",
+      "description": "MCP Server"
+    }
+  ],
+  "security": [
+    { "BearerAuth": [] }
+  ],
+  "paths": {
+    "/mcp": {
+      "post": {
+        "summary": "MCP JSON-RPC endpoint",
+        "description": "Send JSON-RPC requests to the MCP server. Requires initialize before other methods.",
+        "tags": ["MCP"],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "jsonrpc": {"type": "string", "enum": ["2.0"]},
+                  "id": {"oneOf": [{"type": "number"}, {"type": "string"}, {"type": "null"}]},
+                  "method": {"type": "string"},
+                  "params": {"type": "object"}
+                },
+                "required": ["jsonrpc", "method"]
+              },
+              "examples": {
+                "initialize": {
+                  "summary": "Initialize session",
+                  "value": {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "initialize",
+                    "params": {
+                      "protocolVersion": "2024-11-05",
+                      "capabilities": {},
+                      "clientInfo": {"name": "test", "version": "1.0.0"}
+                    }
+                  }
+                },
+                "toolsList": {
+                  "summary": "List tools",
+                  "value": {
+                    "jsonrpc": "2.0",
+                    "id": 2,
+                    "method": "tools/list",
+                    "params": {}
+                  }
+                },
+                "toolsCall": {
+                  "summary": "Call a tool",
+                  "value": {
+                    "jsonrpc": "2.0",
+                    "id": 3,
+                    "method": "tools/call",
+                    "params": {
+                      "name": "getTredOpsInfo",
+                      "arguments": {"topic": "general"}
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "MCP Response (SSE format)",
+            "content": {
+              "text/event-stream": {
+                "schema": {"type": "string"}
+              }
+            }
+          },
+          "400": {"description": "Bad Request"},
+          "401": {"description": "Unauthorized"}
+        }
+      },
+      "get": {
+        "summary": "MCP SSE endpoint",
+        "description": "Server-Sent Events for streaming responses. Requires session ID.",
+        "tags": ["MCP"],
+        "parameters": [
+          {
+            "name": "mcp-session-id",
+            "in": "header",
+            "required": true,
+            "schema": {"type": "string"}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "SSE stream",
+            "content": {
+              "text/event-stream": {
+                "schema": {"type": "string"}
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Close MCP session",
+        "description": "Close an active MCP session.",
+        "tags": ["MCP"],
+        "parameters": [
+          {
+            "name": "mcp-session-id",
+            "in": "header",
+            "required": true,
+            "schema": {"type": "string"}
+          }
+        ],
+        "responses": {
+          "200": {"description": "Session closed"}
+        }
+      }
+    },
+    "/tools": {
+      "get": {
+        "summary": "List all available tools (REST shortcut)",
+        "description": "Returns all available MCP tools without needing session initialization.",
+        "tags": ["Tools"],
+        "responses": {
+          "200": {
+            "description": "List of tools",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "tools": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {"type": "string"},
+                          "title": {"type": "string"},
+                          "description": {"type": "string"},
+                          "inputSchema": {"type": "object"}
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {"description": "Unauthorized"}
+        }
+      }
+    },
+    "/health": {
+      "get": {
+        "summary": "Health check",
+        "description": "Check if the server is running.",
+        "tags": ["Health"],
+        "responses": {
+          "200": {
+            "description": "Server is healthy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {"type": "string"},
+                    "timestamp": {"type": "string"},
+                    "transport": {"type": "string"}
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/agent/chat": {
+      "post": {
+        "summary": "Agent chat",
+        "description": "Send a message to the agent using a prompt resolved by ID. Supports streaming via SSE when stream=true. Uses the portfolio's configured LLM provider/model. Memory is persisted per portfolio.",
+        "tags": ["Agent"],
+        "parameters": [
+          {
+            "name": "portfolioId",
+            "in": "query",
+            "required": true,
+            "schema": { "type": "string" },
+            "description": "Portfolio ID to use for memory and provider config"
+          },
+          {
+            "name": "promptId",
+            "in": "query",
+            "required": true,
+            "schema": { "type": "string" },
+            "description": "Prompt ID. Built-in IDs: 000000000000000000000001 (generic), 000000000000000000000002 (portfolio-analyzer), 000000000000000000000003 (technical-analysis-expert), 000000000000000000000004 (signal-analysis), 000000000000000000000005 (portfolio-manager), 000000000000000000000006 (autonomous-portfolio-manager). Custom prompts use their MongoDB _id."
+          },
+          {
+            "name": "stream",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "default": "false", "enum": ["true", "false"] },
+            "description": "Enable SSE streaming response"
+          },
+          {
+            "name": "historyMessages",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "integer", "default": 30 },
+            "description": "Number of history messages to keep in memory"
+          },
+          {
+            "name": "model",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string" },
+            "description": "Override the LLM model from integration config (e.g. minimax/minimax-m2.5)"
+          },
+          {
+            "name": "includeChatResponse",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "default": "true", "enum": ["true", "false"] },
+            "description": "Set to false to return only success without the LLM response"
+          },
+          {
+            "name": "mode",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "enum": ["plan", "trading", "autonomous-execution"] },
+            "description": "Agent mode: plan (analysis only, no trades), trading (full execution allowed), or autonomous-execution (fully autonomous portfolio management)"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "message": { "type": "string", "description": "User message for the agent" }
+                },
+                "required": ["message"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Chat response (JSON or SSE stream)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": { "type": "boolean" },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "message": { "type": "string" },
+                        "model": { "type": "string" }
+                      }
+                    }
+                  }
+                }
+              },
+              "text/event-stream": {
+                "schema": { "type": "string", "description": "SSE stream with data: chunks and [DONE] terminator" }
+              }
+            }
+          },
+          "400": { "description": "Bad Request — missing required params" },
+          "401": { "description": "Unauthorized" },
+          "500": { "description": "Internal error" }
+        }
+      },
+      "get": {
+        "summary": "Get chat history",
+        "description": "Retrieve the message history for a portfolio from AgentMemory.",
+        "tags": ["Agent"],
+        "parameters": [
+          {
+            "name": "portfolioId",
+            "in": "query",
+            "required": true,
+            "schema": { "type": "string" },
+            "description": "Portfolio ID to retrieve chat history for"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Chat history",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": { "type": "boolean" },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "portfolioId": { "type": "string" },
+                        "messages": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "role": { "type": "string", "enum": ["user", "assistant", "tool"] },
+                              "content": { "type": "string" },
+                              "timestamp": { "type": "string", "format": "date-time" }
+                            }
+                          }
+                        },
+                        "createdAt": { "type": "string", "format": "date-time" },
+                        "updatedAt": { "type": "string", "format": "date-time" }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "description": "Bad Request — missing portfolioId" },
+          "401": { "description": "Unauthorized" },
+          "500": { "description": "Internal error" }
+        }
+      }
+    },
+    "/v1/agent/chat/playground": {
+      "post": {
+        "summary": "Agent chat playground (testing)",
+        "description": "Direct LLM playground. No DB, no MCP tools. Accepts API key, model, systemPrompt, temperature, and history directly in the body for testing prompts and configurations.",
+        "tags": ["Agent"],
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [
+          {
+            "name": "mode",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "enum": ["plan", "trading", "autonomous-execution"] },
+            "description": "Agent mode: plan (analysis only, no trades), trading (full execution allowed), or autonomous-execution (fully autonomous portfolio management)"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["prompt", "systemPrompt", "integrationId"],
+                "properties": {
+                  "prompt": { "type": "string", "description": "User message" },
+                  "systemPrompt": { "type": "string", "description": "Full system prompt text" },
+                  "integrationId": { "type": "string", "description": "Integration ID to fetch API key and provider from Integration API" },
+                  "portfolioId": { "type": "string", "description": "Portfolio ID for MCP tool execution (optional). When provided, loads MCP tools and executes tool calls in a loop." },
+                  "model": { "type": "string", "description": "LLM model (default: minimax/minimax-m2.5)" },
+                  "temperature": { "type": "number", "description": "LLM temperature 0-1 (default: 0.7)" },
+                  "history": { "type": "array", "items": { "type": "object" }, "description": "Previous messages [{role, content, _id, timestamp}]" },
+                  "stream": { "type": "boolean", "description": "Enable SSE streaming", "default": false },
+                  "maxTokens": { "type": "integer", "description": "Max tokens for LLM response (default: 8192)" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Chat response (JSON or SSE stream)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": { "type": "boolean" },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "response": { "type": "string", "description": "LLM response text" },
+                        "history": { "type": "array", "items": { "type": "object" }, "description": "Input history + new user/assistant messages with _id and timestamp" },
+                        "model": { "type": "string", "description": "Model used" },
+                        "toolResults": {
+                          "type": "array",
+                          "description": "Results of MCP tool executions (only when portfolioId is provided)",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "name": { "type": "string" },
+                              "args": { "type": "object" },
+                              "result": { "type": "object" }
+                            }
+                          }
+                        },
+                        "turns": {
+                          "type": "integer",
+                          "description": "Number of tool call turns executed (only when portfolioId is provided)"
+                        },
+                        "cost": {
+                          "type": "object",
+                          "description": "Token usage and cost breakdown",
+                          "properties": {
+                            "tokenInput": { "type": "integer", "description": "Input tokens used" },
+                            "tokenOutput": { "type": "integer", "description": "Output tokens used" },
+                            "costInput": { "type": "number", "description": "Input cost in USD" },
+                            "costOutput": { "type": "number", "description": "Output cost in USD" },
+                            "costTotal": { "type": "number", "description": "Total cost in USD" }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "text/event-stream": {
+                "schema": { "type": "string", "description": "SSE stream with content chunks + type:complete event with full data including cost" }
+              }
+            }
+          },
+          "400": { "description": "Bad Request — missing required fields" },
+          "401": { "description": "Unauthorized" },
+          "500": { "description": "Internal error" }
+        }
+      }
+    },
+    "/v1/agent/prompts": {
+      "get": {
+        "summary": "List prompts (built-in + user custom)",
+        "description": "Returns all available prompts for the authenticated user: built-in prompts merged with user's custom prompts. Custom prompts override built-in ones with the same name.",
+        "tags": ["Agent"],
+        "responses": {
+          "200": {
+            "description": "List of prompts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": { "type": "boolean" },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "_id": { "type": "string", "description": "Prompt ID (fixed ObjectId for built-in, MongoDB _id for custom)" },
+                          "name": { "type": "string" },
+                          "description": { "type": "string" },
+                          "editable": { "type": "boolean", "description": "false for built-in prompts, true for user custom prompts" }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": { "description": "Unauthorized" }
+        }
+      },
+      "post": {
+        "summary": "Create a custom prompt",
+        "description": "Create a new custom prompt for the authenticated user. Supports {{portfolioId}} and {{tradeDate}} placeholders.",
+        "tags": ["Agent"],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["name", "content"],
+                "properties": {
+                  "name": { "type": "string", "description": "Unique prompt name (overrides built-in if same name)" },
+                  "description": { "type": "string", "description": "Optional description" },
+                  "content": { "type": "string", "description": "Prompt text with optional {{portfolioId}} placeholders" },
+                  "temperature": { "type": "number", "description": "LLM temperature 0-1 (default 0.7)" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "Prompt created" },
+          "400": { "description": "Bad Request — missing fields or duplicate name" },
+          "401": { "description": "Unauthorized" }
+        }
+      }
+    },
+    "/v1/agent/prompt": {
+      "get": {
+        "summary": "Get prompt details by ID",
+        "description": "Returns full prompt details including content and temperature. Works for both built-in prompts (using fixed IDs) and custom prompts (using MongoDB _id).",
+        "tags": ["Agent"],
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [
+          { "name": "promptId", "in": "query", "required": true, "schema": { "type": "string" }, "description": "Prompt ID. Built-in IDs: 000000000000000000000001 (generic), 000000000000000000000002 (portfolio-analyzer), 000000000000000000000003 (technical-analysis-expert), 000000000000000000000004 (signal-analysis), 000000000000000000000005 (portfolio-manager)" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Prompt details",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": { "type": "boolean" },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "_id": { "type": "string" },
+                        "name": { "type": "string" },
+                        "description": { "type": "string" },
+                        "content": { "type": "string", "description": "Full prompt text" },
+                        "temperature": { "type": "number" }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "description": "Bad Request — missing promptId" },
+          "404": { "description": "Not found" },
+          "401": { "description": "Unauthorized" }
+        }
+      }
+    },
+    "/v1/agent/prompts/{id}": {
+      "put": {
+        "summary": "Update a custom prompt",
+        "description": "Update name, description, content, or temperature of a custom prompt.",
+        "tags": ["Agent"],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" }, "description": "Prompt ID" }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": { "type": "string" },
+                  "description": { "type": "string" },
+                  "content": { "type": "string" },
+                  "temperature": { "type": "number" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Prompt updated" },
+          "404": { "description": "Not found" },
+          "401": { "description": "Unauthorized" }
+        }
+      },
+      "delete": {
+        "summary": "Delete a custom prompt",
+        "description": "Delete a custom prompt by ID.",
+        "tags": ["Agent"],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" }, "description": "Prompt ID" }
+        ],
+        "responses": {
+          "200": { "description": "Prompt deleted" },
+          "404": { "description": "Not found" },
+          "401": { "description": "Unauthorized" }
+        }
+      }
+    },
+    "/v1/agent/tasks": {
+      "get": {
+        "summary": "List scheduled tasks",
+        "description": "List all scheduled agent tasks for the authenticated user.",
+        "tags": ["Agent"],
+        "responses": {
+          "200": {
+            "description": "List of tasks",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": { "type": "boolean" },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "_id": { "type": "string" },
+                          "ownerId": { "type": "string" },
+                          "promptId": { "type": "string" },
+                          "name": { "type": "string" },
+                          "portfolioId": { "type": "string", "nullable": true },
+                          "listPortfolios": { "type": "array", "items": { "type": "string" } },
+                          "description": { "type": "string" },
+                          "executionDays": { "type": "array", "items": { "type": "string" } },
+                          "executionHour": { "type": "string" },
+                          "executionRepetition": { "type": "string" },
+                          "taskPrompt": { "type": "string" },
+                          "status": { "type": "string", "enum": ["idle", "running", "success", "failed"] },
+                          "statusMessage": { "type": "string" },
+                          "history": { "type": "array", "items": { "type": "string" } },
+                          "enabled": { "type": "boolean" },
+                          "reasoningEffort": { "type": "string", "enum": ["low", "medium", "high"] },
+                          "nextRunAt": { "type": "string", "nullable": true },
+                          "createdAt": { "type": "string" },
+                          "updatedAt": { "type": "string" }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": { "description": "Unauthorized" }
+        }
+      },
+      "post": {
+        "summary": "Create a scheduled task",
+        "description": "Create a new scheduled agent task. The agent will run the linked prompt on the given portfolio automatically.",
+        "tags": ["Agent"],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["promptId"],
+                "properties": {
+                  "promptId": { "type": "string", "description": "Prompt ID to execute" },
+                  "name": { "type": "string", "description": "Task name" },
+                  "portfolioId": { "type": "string", "nullable": true, "description": "Single portfolio ID (optional if listPortfolios is used)" },
+                  "listPortfolios": { "type": "array", "items": { "type": "string" }, "description": "List of portfolio IDs" },
+                  "description": { "type": "string", "description": "Optional task description" },
+                  "executionDays": { "type": "array", "items": { "type": "string" }, "description": "Days to execute: monday, tuesday, wednesday, thursday, friday, saturday, sunday" },
+                  "executionHour": { "type": "string", "description": "Execution hour in HH:mm format (default: 09:00)" },
+                  "executionRepetition": { "type": "string", "description": "Repetition count or interval" },
+                  "taskPrompt": { "type": "string", "description": "Custom prompt for this task (overrides prompt content)" },
+                  "reasoningEffort": { "type": "string", "enum": ["low", "medium", "high"], "description": "Reasoning effort level (default: medium)" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "Task created" },
+          "400": { "description": "Bad Request" },
+          "401": { "description": "Unauthorized" }
+        }
+      }
+    },
+    "/v1/agent/tasks/{id}": {
+      "get": {
+        "summary": "Get a scheduled task",
+        "description": "Retrieve a single scheduled task by ID.",
+        "tags": ["Agent"],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" }, "description": "Task ID" }
+        ],
+        "responses": {
+          "200": { "description": "Task data" },
+          "404": { "description": "Not found" },
+          "401": { "description": "Unauthorized" }
+        }
+      },
+      "put": {
+        "summary": "Update a scheduled task",
+        "description": "Update task fields. Supports partial updates.",
+        "tags": ["Agent"],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" }, "description": "Task ID" }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "promptId": { "type": "string", "description": "Prompt ID to execute" },
+                  "name": { "type": "string", "description": "Task name" },
+                  "portfolioId": { "type": "string", "nullable": true, "description": "Single portfolio ID" },
+                  "listPortfolios": { "type": "array", "items": { "type": "string" }, "description": "List of portfolio IDs" },
+                  "description": { "type": "string", "description": "Task description" },
+                  "executionDays": { "type": "array", "items": { "type": "string" }, "description": "Days to execute" },
+                  "executionHour": { "type": "string", "description": "Execution hour in HH:mm format" },
+                  "executionRepetition": { "type": "string", "description": "Repetition count or interval" },
+                  "taskPrompt": { "type": "string", "description": "Custom prompt for this task" },
+                  "reasoningEffort": { "type": "string", "enum": ["low", "medium", "high"], "description": "Reasoning effort level" },
+                  "enabled": { "type": "boolean", "description": "Enable/disable the task" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Task updated" },
+          "404": { "description": "Not found" },
+          "401": { "description": "Unauthorized" }
+        }
+      },
+      "delete": {
+        "summary": "Delete a scheduled task",
+        "description": "Delete a scheduled task by ID.",
+        "tags": ["Agent"],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" }, "description": "Task ID" }
+        ],
+        "responses": {
+          "200": { "description": "Task deleted" },
+          "404": { "description": "Not found" },
+          "401": { "description": "Unauthorized" }
+        }
+      }
+    },
+    "/api/v1/task/status/stream": {
+      "get": {
+        "summary": "Task status SSE stream",
+        "description": "Stream real-time task execution status updates via Server-Sent Events.",
+        "tags": ["Agent"],
+        "parameters": [
+          { "name": "taskId", "in": "query", "required": true, "schema": { "type": "string" }, "description": "Task ID to stream status for" }
+        ],
+        "responses": {
+          "200": {
+            "description": "SSE event stream with status updates",
+            "content": {
+              "text/event-stream": {
+                "schema": { "type": "string", "description": "SSE stream with events: status (current state) and complete (terminal state)" }
+              }
+            }
+          },
+          "400": { "description": "Bad Request — missing taskId" },
+          "401": { "description": "Unauthorized" }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "BearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "JWT token (user auth) or access token starting with 'tredops_' (service auth). Click Authorize and paste your token."
+      }
+    }
+  },
+  "tags": [
+    {"name": "MCP", "description": "MCP JSON-RPC endpoints"},
+    {"name": "Tools", "description": "Tool management"},
+    {"name": "Health", "description": "Health check endpoints"},
+    {"name": "Agent", "description": "Agent chat endpoints"}
+  ]
+}

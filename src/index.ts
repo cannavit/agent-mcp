@@ -1,0 +1,43 @@
+#!/usr/bin/env node
+
+import mongoose from "mongoose";
+import { config } from "./config/index.js";
+import { createMcpServer } from "./mcp/server.js";
+import { createApp, createTransport, startStdioServer } from "./mcp/transport.js";
+import { TradingModule } from "./modules/trading/index.js";
+
+process.on("uncaughtException", (err) => {
+  console.error("[FATAL] Uncaught exception:", err);
+});
+
+process.on("unhandledRejection", (reason) => {
+  console.error("[FATAL] Unhandled rejection:", reason);
+});
+
+async function main() {
+  await mongoose.connect(config.database.url);
+  console.error("[DB] Connected to MongoDB");
+
+  const modules = [
+    new TradingModule(),
+  ];
+
+  const server = createMcpServer(modules);
+
+  if (config.transport === "http") {
+    const transport = await createTransport();
+    await server.connect(transport);
+    const app = createApp(server, transport);
+    app.listen(config.port, config.host, () => {
+      console.error(`MCP Server running on http://${config.host}:${config.port}`);
+      console.error(`Modules registered: ${modules.map((m) => m.name).join(", ")}`);
+    });
+  } else {
+    await startStdioServer(server);
+  }
+}
+
+main().catch((err) => {
+  console.error("[FATAL] Server failed to start:", err);
+  process.exit(1);
+});

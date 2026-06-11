@@ -1,0 +1,13 @@
+node_modules
+dist
+.git
+.gitignore
+*.md
+.env
+.env.example
+__tests__
+test_quick.mjs
+test_quick.tsx
+testMCP.ts
+coverage
+.vitest

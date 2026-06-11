@@ -1,0 +1,11 @@
+{
+  "watch": ["src"],
+  "ext": "ts,json,md",
+  "ignore": ["**/__tests__/**", "**/*.test.ts", "dist"],
+  "exec": "tsx src/index.ts",
+  "delay": "1000",
+  "legacyWatch": false,
+  "verbose": true,
+  "restartable": "rs",
+  "signal": "SIGTERM"
+}
