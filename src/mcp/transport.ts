@@ -9,9 +9,9 @@ import swaggerUi from "swagger-ui-express";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { listPrompts } from "../prompts/index.js";
-import { handleChat, handleGetChat, handleChatPlayground } from "../agent/chat.js";
-import { handleAvailableModels } from "../agent/modelsHandler.js";
+import { handleChatPlayground } from "../agent/chat.js";
+import integrationRouter from "../routes/integration.routes.js";
+import { errorHandler } from "../common/errors.js";
 import {
   handleListPrompts,
   handleGetPrompt,
@@ -25,7 +25,6 @@ import {
   handleDeleteTask,
   handleTaskStatusStream,
 } from "../agent/promptsHandler.js";
-import { startScheduler } from "../prompts/scheduler.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -35,24 +34,6 @@ let transport: StreamableHTTPServerTransport;
 
 function buildOpenApiSpec(): any {
   const spec = JSON.parse(JSON.stringify(baseSpec));
-
-  const prompts = listPrompts();
-  for (const pathKey of Object.keys(spec.paths)) {
-    for (const methodKey of Object.keys(spec.paths[pathKey])) {
-      const params = spec.paths[pathKey][methodKey].parameters;
-      if (params) {
-        for (const param of params) {
-          if (param.name === "prompt") {
-            param.schema.enum = prompts.map((p) => p.name);
-            param.description = `Prompt template name. Available: ${prompts.map((p) => `${p.name} — ${p.description}`).join("; ")}`;
-          }
-        }
-      }
-    }
-  }
-
-  spec.tags.push({ name: "Agent", description: "Agent chat endpoints" });
-
   return spec;
 }
 
@@ -80,7 +61,7 @@ export function createApp(mcpServer: McpServerWithTools, mcpTransport: Streamabl
   const openapiSpec = buildOpenApiSpec();
   app.use("/api-docs", swaggerUi.serve, swaggerUi.setup(openapiSpec, {
     customCss: ".swagger-ui .topbar { display: none }",
-    customSiteTitle: "TredOps MCP API",
+    customSiteTitle: "Knowledge Base MCP API",
     swaggerOptions: { persistAuthorization: true },
   }));
 
@@ -117,12 +98,10 @@ export function createApp(mcpServer: McpServerWithTools, mcpTransport: Streamabl
     }
   });
 
-  app.post("/v1/agent/chat", security.unifiedAuth, handleChat);
-  app.get("/v1/agent/chat", security.unifiedAuth, handleGetChat);
   app.post("/v1/agent/chat/playground", security.unifiedAuth, handleChatPlayground);
 
-  // ── Available models from provider ──
-  app.get("/api/agent-flow/available-models", security.unifiedAuth, handleAvailableModels);
+  // ── Integration / Chat Settings / Available Models ──
+  app.use(integrationRouter);
 
   // ── Custom prompts CRUD ──
   app.get("/v1/agent/prompts", security.unifiedAuth, handleListPrompts);
@@ -141,19 +120,7 @@ export function createApp(mcpServer: McpServerWithTools, mcpTransport: Streamabl
   // ── Task status SSE stream ──
   app.get("/api/v1/task/status/stream", security.unifiedAuth, handleTaskStatusStream);
 
-  // ── Access Token CRUD ──
-  app.use("/api/integrations", security.accessTokenRoutes);
-
-  // Start background scheduler
-  startScheduler();
-
-  app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
-    console.error("[MCP Transport Error]", err);
-    res.status(500).json({
-      error: "Internal Server Error",
-      message: err?.message || "An unexpected error occurred",
-    });
-  });
+  app.use(errorHandler);
 
   return app;
 }

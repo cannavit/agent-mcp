@@ -1,21 +1,18 @@
 import type { Request, Response } from "express";
-import { listAllPrompts, getBuiltinPromptById } from "../prompts/index.js";
 import {
   createPrompt,
   updatePrompt,
   deletePrompt,
   getPromptById,
+  listCustomPrompts,
   createTask,
   updateTask,
   deleteTask,
   listTasks,
   getTask,
 } from "../prompts/services.js";
-import { startScheduler } from "../prompts/scheduler.js";
-import security from "../auth/security.js";
-
-function getOwnerId(req: Request): string {
-  return req.user?.sub || "";
+function getOwnerId(_req: Request): string {
+  return "";
 }
 
 // ── GET /v1/agent/prompts ──
@@ -23,7 +20,7 @@ function getOwnerId(req: Request): string {
 export async function handleListPrompts(req: Request, res: Response): Promise<void> {
   const ownerId = getOwnerId(req);
   try {
-    const prompts = await listAllPrompts(ownerId);
+    const prompts = await listCustomPrompts(ownerId);
     res.json({ success: true, data: prompts });
   } catch (error: any) {
     res.status(500).json({ error: "Internal Error", message: error.message });
@@ -40,11 +37,6 @@ export async function handleGetPrompt(req: Request, res: Response): Promise<void
     return;
   }
   try {
-    const builtin = getBuiltinPromptById(promptId);
-    if (builtin) {
-      res.json({ success: true, data: builtin });
-      return;
-    }
     const custom = await getPromptById(ownerId, promptId);
     if (!custom) {
       res.status(404).json({ error: "Not Found", message: "Prompt not found" });
@@ -141,26 +133,13 @@ export async function handleGetTask(req: Request, res: Response): Promise<void> 
 
 export async function handleCreateTask(req: Request, res: Response): Promise<void> {
   const ownerId = getOwnerId(req);
-  const { promptId, name, portfolioId, listPortfolios, description, executionDays, executionHour, executionRepetition, taskPrompt, reasoningEffort } = req.body || {};
+  const { promptId, name, listPortfolios, description, executionDays, executionHour, executionRepetition, taskPrompt, reasoningEffort } = req.body || {};
   if (!promptId) {
     res.status(400).json({ error: "Bad Request", message: "promptId is required" });
     return;
   }
   try {
-    const task = await createTask(ownerId, { promptId, name, portfolioId, listPortfolios, description, executionDays, executionHour, executionRepetition, taskPrompt, reasoningEffort });
-    startScheduler();
-
-    await security.createAccessTokenForCollection({
-      ownerId,
-      collectionId: task._id.toString(),
-      name: `Task:${task.name}`,
-      permissions: [
-        'execute_agent',
-        'agents_task',
-        'read_integrations'
-      ],
-      limitRequestMin: 10,
-    });
+    const task = await createTask(ownerId, { promptId, name, listPortfolios, description, executionDays, executionHour, executionRepetition, taskPrompt, reasoningEffort });
 
     res.status(201).json({ success: true, data: { task } });
   } catch (error: any) {
@@ -198,8 +177,6 @@ export async function handleDeleteTask(req: Request, res: Response): Promise<voi
       res.status(404).json({ error: "Not Found", message: "Task not found" });
       return;
     }
-
-    await security.revokeAccessTokensByCollection(taskId);
 
     res.json({ success: true });
   } catch (error: any) {

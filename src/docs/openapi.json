@@ -1,9 +1,9 @@
 {
   "openapi": "3.0.0",
   "info": {
-    "title": "TredOps MCP Server",
+    "title": "Knowledge Base MCP Server",
     "version": "1.0.0",
-    "description": "Model Context Protocol server with tools for trading, memory, time, and more."
+    "description": "Model Context Protocol server with knowledge base query tools."
   },
   "servers": [
     {
@@ -64,8 +64,8 @@
                     "id": 3,
                     "method": "tools/call",
                     "params": {
-                      "name": "getTredOpsInfo",
-                      "arguments": {"topic": "general"}
+                      "name": "customKnowledgeBase",
+                      "arguments": {"question": "What is Kubernetes?", "collection": "k8s"}
                     }
                   }
                 }
@@ -202,7 +202,7 @@
             "in": "query",
             "required": true,
             "schema": { "type": "string" },
-            "description": "Prompt ID. Built-in IDs: 000000000000000000000001 (generic), 000000000000000000000002 (portfolio-analyzer), 000000000000000000000003 (technical-analysis-expert), 000000000000000000000004 (signal-analysis), 000000000000000000000005 (portfolio-manager), 000000000000000000000006 (autonomous-portfolio-manager). Custom prompts use their MongoDB _id."
+            "description": "Prompt ID (MongoDB _id of a custom prompt)."
           },
           {
             "name": "stream",
@@ -499,7 +499,7 @@
         "tags": ["Agent"],
         "security": [{ "BearerAuth": [] }],
         "parameters": [
-          { "name": "promptId", "in": "query", "required": true, "schema": { "type": "string" }, "description": "Prompt ID. Built-in IDs: 000000000000000000000001 (generic), 000000000000000000000002 (portfolio-analyzer), 000000000000000000000003 (technical-analysis-expert), 000000000000000000000004 (signal-analysis), 000000000000000000000005 (portfolio-manager)" }
+          { "name": "promptId", "in": "query", "required": true, "schema": { "type": "string" }, "description": "Prompt ID (MongoDB _id of a custom prompt)." }
         ],
         "responses": {
           "200": {
@@ -741,6 +741,276 @@
           "401": { "description": "Unauthorized" }
         }
       }
+    },
+    "/v1/integrations": {
+      "get": {
+        "summary": "List integrations",
+        "description": "List all integrations for the authenticated user, with optional filtering by portfolioId and type.",
+        "tags": ["Integrations"],
+        "parameters": [
+          { "name": "portfolioId", "in": "query", "required": false, "schema": { "type": "string" }, "description": "Filter by portfolio ID" },
+          { "name": "type", "in": "query", "required": false, "schema": { "type": "string" }, "description": "Filter by type (ai, broker, notification)" }
+        ],
+        "responses": {
+          "200": { "description": "List of integrations with decrypted config" },
+          "500": { "description": "Internal error" }
+        }
+      },
+      "post": {
+        "summary": "Create integration",
+        "description": "Create a new provider integration. Config is encrypted before storing. Provider type can be inferred automatically.",
+        "tags": ["Integrations"],
+        "parameters": [
+          { "name": "portfolioId", "in": "query", "required": false, "schema": { "type": "string" }, "description": "Optional portfolio association" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["provider", "config"],
+                "properties": {
+                  "provider": { "type": "string", "description": "Provider name (e.g. aimodels-openrouter, openai, anthropic)" },
+                  "config": { "type": "object", "description": "Provider configuration object (API keys, URLs, etc.)" },
+                  "name": { "type": "string", "description": "Optional friendly name" },
+                  "type": { "type": "string", "enum": ["ai", "broker", "notification"], "description": "Override type inference" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "Integration created with decrypted config" },
+          "400": { "description": "Bad Request" },
+          "500": { "description": "Internal error" }
+        }
+      }
+    },
+    "/v1/integrations/{id}": {
+      "get": {
+        "summary": "Get integration",
+        "description": "Retrieve a single integration by ID with decrypted config.",
+        "tags": ["Integrations"],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" }, "description": "Integration ID" }
+        ],
+        "responses": {
+          "200": { "description": "Integration data with decrypted config" },
+          "404": { "description": "Not found" },
+          "500": { "description": "Internal error" }
+        }
+      },
+      "put": {
+        "summary": "Update integration",
+        "description": "Update integration provider, config, name, or type. Config is re-encrypted on update.",
+        "tags": ["Integrations"],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" }, "description": "Integration ID" }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "provider": { "type": "string" },
+                  "config": { "type": "object" },
+                  "name": { "type": "string" },
+                  "type": { "type": "string", "enum": ["ai", "broker", "notification"] }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Integration updated" },
+          "404": { "description": "Not found" },
+          "500": { "description": "Internal error" }
+        }
+      },
+      "delete": {
+        "summary": "Delete integration",
+        "description": "Delete an integration by ID.",
+        "tags": ["Integrations"],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" }, "description": "Integration ID" }
+        ],
+        "responses": {
+          "200": { "description": "Integration deleted" },
+          "404": { "description": "Not found" },
+          "500": { "description": "Internal error" }
+        }
+      }
+    },
+    "/v1/chat-setting": {
+      "get": {
+        "summary": "Get chat setting",
+        "description": "Get chat configuration for a portfolio. Creates default chat setting if none exists. Returns the resolved AI integration config.",
+        "tags": ["Chat Settings"],
+        "parameters": [
+          { "name": "portfolioId", "in": "query", "required": true, "schema": { "type": "string" }, "description": "Portfolio ID" }
+        ],
+        "responses": {
+          "200": { "description": "Chat setting with resolved integration" },
+          "400": { "description": "Missing portfolioId" },
+          "404": { "description": "No AI integration configured for portfolio" },
+          "500": { "description": "Internal error" }
+        }
+      },
+      "put": {
+        "summary": "Upsert chat setting",
+        "description": "Create or update chat configuration for a portfolio.",
+        "tags": ["Chat Settings"],
+        "parameters": [
+          { "name": "portfolioId", "in": "query", "required": true, "schema": { "type": "string" }, "description": "Portfolio ID" }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "model": { "type": "string", "description": "LLM model ID (e.g. openai/gpt-4o)" },
+                  "temperature": { "type": "number", "description": "LLM temperature 0-1" },
+                  "maxTokens": { "type": "integer", "description": "Max tokens for responses" },
+                  "systemPrompt": { "type": "string", "description": "Custom system prompt" },
+                  "reasoningEffort": { "type": "string", "description": "Reasoning effort level" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Chat setting updated" },
+          "400": { "description": "Missing portfolioId" },
+          "500": { "description": "Internal error" }
+        }
+      },
+      "delete": {
+        "summary": "Delete chat setting",
+        "description": "Delete chat configuration for a portfolio.",
+        "tags": ["Chat Settings"],
+        "parameters": [
+          { "name": "portfolioId", "in": "query", "required": true, "schema": { "type": "string" }, "description": "Portfolio ID" }
+        ],
+        "responses": {
+          "200": { "description": "Chat setting deleted" },
+          "400": { "description": "Missing portfolioId" },
+          "404": { "description": "Not found" },
+          "500": { "description": "Internal error" }
+        }
+      }
+    },
+    "/v1/chat-setting/playground": {
+      "get": {
+        "summary": "Get playground setting",
+        "description": "Get playground configuration by playground ID, including resolved integration config.",
+        "tags": ["Chat Settings"],
+        "parameters": [
+          { "name": "playgroundId", "in": "query", "required": true, "schema": { "type": "string" }, "description": "Playground ID" }
+        ],
+        "responses": {
+          "200": { "description": "Playground setting with integration" },
+          "400": { "description": "Missing playgroundId" },
+          "404": { "description": "Playground or integration not found" },
+          "500": { "description": "Internal error" }
+        }
+      },
+      "put": {
+        "summary": "Upsert playground setting",
+        "description": "Create or update a playground configuration.",
+        "tags": ["Chat Settings"],
+        "parameters": [
+          { "name": "playgroundId", "in": "query", "required": true, "schema": { "type": "string" }, "description": "Playground ID" }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": { "type": "string" },
+                  "description": { "type": "string" },
+                  "systemPrompt": { "type": "string" },
+                  "temperature": { "type": "number" },
+                  "model": { "type": "string" },
+                  "integrationId": { "type": "string" },
+                  "promptId": { "type": "string" },
+                  "reasoningEffort": { "type": "string" },
+                  "playgroundType": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Playground setting updated" },
+          "400": { "description": "Missing playgroundId" },
+          "500": { "description": "Internal error" }
+        }
+      },
+      "delete": {
+        "summary": "Delete playground setting",
+        "description": "Delete a playground configuration.",
+        "tags": ["Chat Settings"],
+        "parameters": [
+          { "name": "playgroundId", "in": "query", "required": true, "schema": { "type": "string" }, "description": "Playground ID" }
+        ],
+        "responses": {
+          "200": { "description": "Playground setting deleted" },
+          "400": { "description": "Missing playgroundId" },
+          "404": { "description": "Not found" },
+          "500": { "description": "Internal error" }
+        }
+      }
+    },
+    "/available-models": {
+      "get": {
+        "summary": "Available models",
+        "description": "Fetch available models from a provider integration. Enriches model metadata from models.dev (pricing, reasoning, tool call support, context limits). Supports caching and filtering.",
+        "tags": ["Models"],
+        "parameters": [
+          { "name": "integrationId", "in": "query", "required": true, "schema": { "type": "string" }, "description": "Integration ID to fetch models for" },
+          { "name": "reasoning", "in": "query", "required": false, "schema": { "type": "string", "enum": ["true", "false"] }, "description": "Filter models with reasoning support" },
+          { "name": "toolCall", "in": "query", "required": false, "schema": { "type": "string", "enum": ["true", "false"] }, "description": "Filter models with tool call support" },
+          { "name": "structuredOutput", "in": "query", "required": false, "schema": { "type": "string", "enum": ["true", "false"] }, "description": "Filter models with structured output support" },
+          { "name": "free", "in": "query", "required": false, "schema": { "type": "string", "enum": ["true", "false"] }, "description": "Filter free models only" },
+          { "name": "excludeDeprecated", "in": "query", "required": false, "schema": { "type": "string", "default": "true", "enum": ["true", "false"] }, "description": "Exclude deprecated models" },
+          { "name": "search", "in": "query", "required": false, "schema": { "type": "string" }, "description": "Search models by name or ID" }
+        ],
+        "responses": {
+          "200": { "description": "List of providers with their models" },
+          "400": { "description": "Missing integrationId" },
+          "500": { "description": "Internal error" }
+        }
+      }
+    },
+    "/v1/mcp": {
+      "get": {
+        "summary": "MCP tools listing",
+        "description": "List all available MCP tools categorized by function. Returns tool definitions with input schemas.",
+        "tags": ["Models"],
+        "responses": {
+          "200": { "description": "Categorized tool listing with schemas" },
+          "500": { "description": "Internal error" }
+        }
+      }
+    },
+    "/v1/reasoning": {
+      "get": {
+        "summary": "Reasoning modes",
+        "description": "Get available reasoning effort levels for a given model ID. Supports deepseek, claude, gemini, openai, qwen, grok, mistral, minimax and more.",
+        "tags": ["Models"],
+        "parameters": [
+          { "name": "model", "in": "query", "required": true, "schema": { "type": "string" }, "description": "Model ID to get reasoning modes for (e.g. deepseek/deepseek-chat)" }
+        ],
+        "responses": {
+          "200": { "description": "Reasoning mode info including effort levels" },
+          "400": { "description": "Missing model parameter" },
+          "500": { "description": "Internal error" }
+        }
+      }
     }
   },
   "components": {
@@ -749,7 +1019,7 @@
         "type": "http",
         "scheme": "bearer",
         "bearerFormat": "JWT",
-        "description": "JWT token (user auth) or access token starting with 'tredops_' (service auth). Click Authorize and paste your token."
+        "description": "Authentication token."
       }
     }
   },
@@ -757,6 +1027,9 @@
     {"name": "MCP", "description": "MCP JSON-RPC endpoints"},
     {"name": "Tools", "description": "Tool management"},
     {"name": "Health", "description": "Health check endpoints"},
-    {"name": "Agent", "description": "Agent chat endpoints"}
+    {"name": "Agent", "description": "Agent chat endpoints"},
+    {"name": "Integrations", "description": "Provider integration management"},
+    {"name": "Chat Settings", "description": "Chat and playground configuration"},
+    {"name": "Models", "description": "Available models, MCP tools and reasoning modes"}
   ]
 }

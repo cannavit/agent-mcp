@@ -1,55 +1,14 @@
-import { getPortfolioContextTool, getPortfolioContextDefinition } from "./portfolio.js";
-import { reportAgentActionsTool, reportAgentActionsDefinition } from "./agentAction.js";
-import { getOrdersTool, getOrdersDefinition } from "./orders.js";
-import { getMarketDataTool, getMarketDataDefinition } from "./marketData.js";
-import { searchInternetSymbolsNewsTool, searchInternetSymbolsNewsDefinition } from "./marketDataNews.js";
-import { getSignalPoolTool, getSignalPoolDefinition } from "./signalPool.js";
-import { getOrderUserTool, getOrderUserDefinition } from "./orderUser.js";
-import { runMonitoringTool, runMonitoringDefinition } from "./runMonitoring.js";
-import { forceCloseOrderTool, forceCloseOrderDefinition } from "./forceCloseOrder.js";
-import { openOrderTool, openOrderDefinition } from "./openOrder.js";
-import { markSignalUserTool, markSignalUserDefinition } from "./signalMark.js";
-import { saveSignalAnalysisTool, saveSignalAnalysisDefinition } from "./signalAnalysis.js";
-import { executeDecisionCycleTool, executeDecisionCycleDefinition } from "./decisionCycle.js";
-import { runRebalancingTool, runRebalancingDefinition } from "./runRebalancing.js";
+import { customKnowledgeBaseTool, customKnowledgeBaseDefinition } from "./customKnowledgeBase.js";
 
 import { apiLog } from "../../services/logger.js";
 import type { MCPTool, MCPToolDefinition, MCPToolRegistry } from "./types.js";
 
 export const mcpToolRegistry: MCPToolRegistry = {
-  getPortfolioContext: getPortfolioContextTool,
-  reportAgentActions: reportAgentActionsTool,
-  getOrders: getOrdersTool,
-  getMarketData: getMarketDataTool,
-  searchInternetSymbolsNews: searchInternetSymbolsNewsTool,
-  getSignalPool: getSignalPoolTool,
-  getOrder: getOrderUserTool,
-  markSignalUser: markSignalUserTool,
-  saveSignalAnalysis: saveSignalAnalysisTool,
-  openOrder: openOrderTool,
-  runMonitoring: runMonitoringTool,
-  forceCloseOrder: forceCloseOrderTool,
-  executeDecisionCycle: executeDecisionCycleTool,
-  runRebalancing: runRebalancingTool,
+  customKnowledgeBase: customKnowledgeBaseTool,
 };
 
 export function getAllToolDefinitions(): MCPToolDefinition[] {
-  return [
-    getPortfolioContextDefinition,
-    reportAgentActionsDefinition,
-    getOrdersDefinition,
-    getMarketDataDefinition,
-    searchInternetSymbolsNewsDefinition,
-    getSignalPoolDefinition,
-    getOrderUserDefinition,
-    markSignalUserDefinition,
-    saveSignalAnalysisDefinition,
-    openOrderDefinition,
-    runMonitoringDefinition,
-    forceCloseOrderDefinition,
-    executeDecisionCycleDefinition,
-    runRebalancingDefinition,
-  ];
+  return [customKnowledgeBaseDefinition];
 }
 
 export function getToolDefinition(name: string): MCPToolDefinition | undefined {
@@ -86,43 +45,10 @@ export async function executeMCPTool(
 }
 
 export const toolCategories = {
-  portfolio: { name: "Portfolio", description: "Tools to query portfolio information", tools: ["reportAgentActions", "getPortfolioContext", "getOrders"] },
-  market: { name: "Market", description: "Tools to query market data and news", tools: ["getMarketData", "searchInternetSymbolsNews"] },
-  signals: { name: "Signals", description: "Tools to query, analyze and mark trading signals", tools: ["getSignalPool", "markSignalUser", "saveSignalAnalysis"] },
-  orders: { name: "Orders", description: "Tools to query and manage individual orders", tools: ["getOrder", "openOrder", "runMonitoring", "forceCloseOrder"] },
-  autonomous: { name: "Autonomous", description: "Tools for autonomous portfolio management", tools: ["executeDecisionCycle", "runRebalancing"] },
+  knowledge: { name: "Knowledge", description: "Knowledge base search tool", tools: ["customKnowledgeBase"] },
 };
 
-export {
-  getPortfolioContextTool,
-  getPortfolioContextDefinition,
-  reportAgentActionsTool,
-  reportAgentActionsDefinition,
-  getOrdersTool,
-  getOrdersDefinition,
-  getMarketDataTool,
-  getMarketDataDefinition,
-  searchInternetSymbolsNewsTool,
-  searchInternetSymbolsNewsDefinition,
-  getSignalPoolTool,
-  getSignalPoolDefinition,
-  getOrderUserTool,
-  getOrderUserDefinition,
-  markSignalUserTool,
-  markSignalUserDefinition,
-  saveSignalAnalysisTool,
-  saveSignalAnalysisDefinition,
-  openOrderTool,
-  openOrderDefinition,
-  runMonitoringTool,
-  runMonitoringDefinition,
-  forceCloseOrderTool,
-  forceCloseOrderDefinition,
-  executeDecisionCycleTool,
-  executeDecisionCycleDefinition,
-  runRebalancingTool,
-  runRebalancingDefinition,
-};
+export { customKnowledgeBaseTool, customKnowledgeBaseDefinition };
 
 export type { MCPTool, MCPToolDefinition, MCPToolInputSchema, MCPToolResult } from "./types.js";
 

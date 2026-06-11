@@ -58,7 +58,6 @@ export async function createTask(
   data: {
     promptId: string;
     name?: string;
-    portfolioId?: string | null;
     listPortfolios?: string[];
     description?: string;
     executionDays?: ExecutionDay[];
@@ -84,7 +83,6 @@ export async function createTask(
     ownerId: oid,
     promptId: new mongoose.Types.ObjectId(data.promptId),
     name: data.name || "",
-    portfolioId: data.portfolioId ?? null,
     listPortfolios: data.listPortfolios || [],
     description: data.description || "",
     executionDays: data.executionDays || [],
@@ -104,7 +102,6 @@ export async function updateTask(
   data: {
     promptId?: string;
     name?: string;
-    portfolioId?: string | null;
     listPortfolios?: string[];
     description?: string;
     executionDays?: ExecutionDay[];
@@ -123,7 +120,6 @@ export async function updateTask(
     update.promptId = new mongoose.Types.ObjectId(data.promptId);
   }
   if (data.name !== undefined) update.name = data.name;
-  if (data.portfolioId !== undefined) update.portfolioId = data.portfolioId;
   if (data.listPortfolios !== undefined) update.listPortfolios = data.listPortfolios;
   if (data.description !== undefined) update.description = data.description;
   if (data.executionDays !== undefined) update.executionDays = data.executionDays;

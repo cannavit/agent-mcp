@@ -1,11 +1,11 @@
 {
-  "name": "tredops-mcp",
+  "name": "kb-mcp",
   "version": "1.0.0",
-  "description": "MCP server with JWT authentication and modular tools",
+  "description": "MCP server with knowledge base query tool",
   "type": "module",
   "main": "dist/index.js",
   "bin": {
-    "tredops-mcp": "dist/index.js"
+    "kb-mcp": "dist/index.js"
   },
   "scripts": {
     "build": "tsc && mkdir -p dist/docs && cp src/docs/openapi.json dist/docs/openapi.json",
@@ -23,29 +23,26 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/tredops-backend/tredops-mcp.git"
+    "url": ""
   },
   "keywords": [
     "mcp",
     "modelcontextprotocol",
-    "sequential-thinking",
-    "jwt"
+    "knowledge-base"
   ],
   "author": "",
   "license": "ISC",
   "bugs": {
-    "url": "https://github.com/tredops-backend/tredops-mcp/issues"
+    "url": ""
   },
-  "homepage": "https://github.com/tredops-backend/tredops-mcp#readme",
+  "homepage": "",
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.29.0",
-    "@tredops/security": "^1.6.3",
     "chalk": "^5.3.0",
     "cors": "^2.8.5",
     "dotenv": "^17.4.2",
     "express": "^4.21.0",
     "ioredis": "^5.11.1",
-    "jose": "^6.2.3",
     "jsdom": "^25.0.0",
     "mongoose": "^9.6.2",
     "swagger-ui-express": "^5.0.1",

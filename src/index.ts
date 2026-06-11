@@ -14,9 +14,20 @@ process.on("unhandledRejection", (reason) => {
   console.error("[FATAL] Unhandled rejection:", reason);
 });
 
+async function connectDb() {
+  try {
+    await mongoose.connect(config.database.url, {
+      serverSelectionTimeoutMS: 3000,
+      connectTimeoutMS: 3000,
+    });
+    console.error("[DB] Connected to MongoDB");
+  } catch (err) {
+    console.error("[DB] MongoDB unavailable — continuing without database:", (err as Error)?.message);
+  }
+}
+
 async function main() {
-  await mongoose.connect(config.database.url);
-  console.error("[DB] Connected to MongoDB");
+  await connectDb();
 
   const modules = [
     new TradingModule(),

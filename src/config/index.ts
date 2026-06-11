@@ -10,25 +10,13 @@ export const config = {
   transport: getTransportMode(),
   host: process.env.HOST || "0.0.0.0",
   port: Number(process.env.PORT) || 5010,
-  auth: {
-    jwtSecret: process.env.AUTH_JWT_SECRET || "",
-  },
   database: {
-    url: process.env.DATABASE_URL || "mongodb://192.168.1.2:27017/TredOps?authSource=admin&directConnection=true",
-  },
-  portfolioApi: {
-    url: process.env.TREDOPS_BROKER || process.env.PORTFOLIO_API_URL || "http://localhost:3010",
+    url: process.env.DATABASE_URL || "mongodb://localhost:27017/KnowledgeBase?authSource=admin&directConnection=true",
   },
   integrationApi: {
     url: process.env.AUTH_INTEGRATION || "http://localhost:4020",
   },
-  jwt: {
-    secret: process.env.AUTH_JWT_SECRET || "",
-    expiresIn: process.env.JWT_EXPIRES_IN || "1h",
-  },
-  accessToken: {
-    encryptionSecret: process.env.ACCESS_TOKEN_ENCRYPTION_SECRET || "test-encryption-secret-dev",
-  },
+  aesSecret: process.env.AES_ENCRYPT_SECRET || "default-secret-change-in-production-32chars",
 };
 
 export default config;

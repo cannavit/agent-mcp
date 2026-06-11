@@ -3,11 +3,7 @@ FROM node:22-alpine AS builder
 WORKDIR /app
 
 COPY package*.json ./
-RUN --mount=type=secret,id=GH_TOKEN \
-    if [ ! -f /run/secrets/GH_TOKEN ]; then echo "ERROR: secret not found"; exit 1; fi && \
-    echo "@tredops:registry=https://npm.pkg.github.com" > .npmrc && \
-    echo "//npm.pkg.github.com/:_authToken=$(cat /run/secrets/GH_TOKEN)" >> .npmrc && \
-    npm install --ignore-scripts
+RUN npm install --ignore-scripts
 
 COPY tsconfig.json ./
 COPY src ./src
@@ -20,11 +16,7 @@ WORKDIR /app
 ENV NODE_ENV=production
 
 COPY package*.json ./
-RUN --mount=type=secret,id=GH_TOKEN \
-    if [ ! -f /run/secrets/GH_TOKEN ]; then echo "ERROR: secret not found"; exit 1; fi && \
-    echo "@tredops:registry=https://npm.pkg.github.com" > .npmrc && \
-    echo "//npm.pkg.github.com/:_authToken=$(cat /run/secrets/GH_TOKEN)" >> .npmrc && \
-    npm install --omit=dev --ignore-scripts && npm cache clean --force
+RUN npm install --omit=dev --ignore-scripts && npm cache clean --force
 
 COPY --from=builder /app/dist ./dist
 
