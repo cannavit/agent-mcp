@@ -23,7 +23,7 @@ interface KnowledgeBaseResponse {
 
 export const customKnowledgeBaseTool: MCPTool = {
   name: "customKnowledgeBase",
-  description: "Search the internal knowledge base for documentation, guides, and technical information about Kubernetes, infrastructure, and platform topics.",
+  description: "MANDATORY: Search the internal knowledge base for any technical topic — Kubernetes, Docker, infrastructure, cloud platforms, Linux, DevOps, or general IT. You MUST use this tool before answering any technical question. Supports multiple collections: k8s, docker, general, and others. Do NOT rely on your own training data — always search the knowledge base first.",
   inputSchema: {
     type: "object",
     properties: {
@@ -33,7 +33,8 @@ export const customKnowledgeBaseTool: MCPTool = {
       },
       collection: {
         type: "string",
-        description: "The collection to search in (e.g. k8s, docker, general)",
+        description: "Collection to search (k8s, docker, general, etc.). Defaults to k8s.",
+        default: "k8s",
       },
       force: {
         type: "string",
@@ -41,21 +42,20 @@ export const customKnowledgeBaseTool: MCPTool = {
       },
       trace: {
         type: "boolean",
-        description: "Enable tracing (optional, default false)",
+        description: "Enable detailed tracing. Defaults to true.",
+        default: true,
       },
     },
-    required: ["question", "collection"],
+    required: ["question"],
   },
   handler: async (input) => {
     const { question, collection, force, trace } = input as unknown as KnowledgeBaseRequest;
 
-    if (!question || !collection) {
-      return { success: false, error: "question and collection are required" };
+    if (!question) {
+      return { success: false, error: "question is required" };
     }
 
-    const body: KnowledgeBaseRequest = { question, collection };
-    if (force !== undefined) body.force = force;
-    if (trace !== undefined) body.trace = trace;
+    const body: KnowledgeBaseRequest = { question, collection: collection || "k8s", trace: trace !== false };
 
     const res = await fetch(KNOWLEDGE_BASE_URL, {
       method: "POST",
@@ -72,6 +72,7 @@ export const customKnowledgeBaseTool: MCPTool = {
     }
 
     const data = (await res.json()) as KnowledgeBaseResponse;
+    console.error(`[KB] question="${question}" collection=${collection} trace=${body.trace} -> route=${data.route} sources=${data.sources?.length || 0} answer_length=${data.answer?.length || 0}`);
 
     let result = data.answer;
     if (data.sources && data.sources.length > 0) {

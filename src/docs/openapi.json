@@ -187,16 +187,9 @@
     "/v1/agent/chat": {
       "post": {
         "summary": "Agent chat",
-        "description": "Send a message to the agent using a prompt resolved by ID. Supports streaming via SSE when stream=true. Uses the portfolio's configured LLM provider/model. Memory is persisted per portfolio.",
+        "description": "Send a message to the agent using a prompt resolved by ID. Supports streaming via SSE when stream=true.",
         "tags": ["Agent"],
         "parameters": [
-          {
-            "name": "portfolioId",
-            "in": "query",
-            "required": true,
-            "schema": { "type": "string" },
-            "description": "Portfolio ID to use for memory and provider config"
-          },
           {
             "name": "promptId",
             "in": "query",
@@ -236,8 +229,22 @@
             "name": "mode",
             "in": "query",
             "required": false,
-            "schema": { "type": "string", "enum": ["plan", "trading", "autonomous-execution"] },
+            "schema": { "type": "string", "enum": ["plan", "build", "autonomous-execution"] },
             "description": "Agent mode: plan (analysis only, no trades), trading (full execution allowed), or autonomous-execution (fully autonomous portfolio management)"
+          },
+          {
+            "name": "mark",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "enum": ["agentTask", "chat"] },
+            "description": "Tag to categorize the chat session (e.g. agentTask, chat)"
+          },
+          {
+            "name": "ownerId",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string" },
+            "description": "Owner ID to link the chat to a user or task. Falls back to the ownerId from the published prompt config."
           }
         ],
         "requestBody": {
@@ -285,15 +292,29 @@
       },
       "get": {
         "summary": "Get chat history",
-        "description": "Retrieve the message history for a portfolio from AgentMemory.",
+        "description": "Retrieve the message history from AgentMemoryPlayground by ownerId, mark, and promptId.",
         "tags": ["Agent"],
         "parameters": [
           {
-            "name": "portfolioId",
+            "name": "ownerId",
             "in": "query",
             "required": true,
             "schema": { "type": "string" },
-            "description": "Portfolio ID to retrieve chat history for"
+            "description": "Owner ID (user or task ID) to retrieve chat history for"
+          },
+          {
+            "name": "mark",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string" },
+            "description": "Tag filter (e.g. agentTask, chat)"
+          },
+          {
+            "name": "promptId",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string" },
+            "description": "Prompt ID filter"
           }
         ],
         "responses": {
@@ -308,7 +329,7 @@
                     "data": {
                       "type": "object",
                       "properties": {
-                        "portfolioId": { "type": "string" },
+                        "memoryId": { "type": "string" },
                         "messages": {
                           "type": "array",
                           "items": {
@@ -346,7 +367,7 @@
             "name": "mode",
             "in": "query",
             "required": false,
-            "schema": { "type": "string", "enum": ["plan", "trading", "autonomous-execution"] },
+            "schema": { "type": "string", "enum": ["plan", "build", "autonomous-execution"] },
             "description": "Agent mode: plan (analysis only, no trades), trading (full execution allowed), or autonomous-execution (fully autonomous portfolio management)"
           }
         ],
@@ -843,27 +864,101 @@
         }
       }
     },
-    "/v1/chat-setting": {
+    "/v1/chat-settings": {
       "get": {
-        "summary": "Get chat setting",
-        "description": "Get chat configuration for a portfolio. Creates default chat setting if none exists. Returns the resolved AI integration config.",
+        "summary": "List chat settings",
+        "description": "Retrieve all chat settings (playgroundId and name) for a given ownerId.",
         "tags": ["Chat Settings"],
         "parameters": [
-          { "name": "portfolioId", "in": "query", "required": true, "schema": { "type": "string" }, "description": "Portfolio ID" }
+          { "name": "ownerId", "in": "query", "required": true, "schema": { "type": "string" }, "description": "Owner ID to filter chat settings" },
+          { "name": "mark", "in": "query", "required": false, "schema": { "type": "string", "enum": ["agentTask", "chat"] }, "description": "Optional tag filter. If omitted, returns all marks." }
         ],
         "responses": {
-          "200": { "description": "Chat setting with resolved integration" },
-          "400": { "description": "Missing portfolioId" },
-          "404": { "description": "No AI integration configured for portfolio" },
+          "200": {
+            "description": "List of chat settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": { "type": "boolean" },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "_id": { "type": "string", "description": "AgentMemory document ID" },
+                          "playgroundId": { "type": "string" },
+                          "name": { "type": "string" },
+                          "mark": { "type": "string" }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "description": "Missing ownerId" },
+          "500": { "description": "Internal error" }
+        }
+      }
+    },
+    "/v1/chat-setting": {
+      "post": {
+        "summary": "Create chat setting",
+        "description": "Create a new chat setting linked to an AgentMemory entry. Requires ownerId and optionally mark. Also creates an AgentMemory document.",
+        "tags": ["Chat Settings"],
+        "parameters": [
+          { "name": "ownerId", "in": "query", "required": true, "schema": { "type": "string" }, "description": "Owner ID (user or task ID)" },
+          { "name": "mark", "in": "query", "required": false, "schema": { "type": "string", "enum": ["agentTask", "chat"] }, "description": "Tag to categorize the chat session" }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["playgroundId"],
+                "properties": {
+                  "playgroundId": { "type": "string", "description": "Unique ID for the chat session" },
+                  "name": { "type": "string", "description": "Chat name" },
+                  "ownerId": { "type": "string", "description": "Owner ID (can also be passed as query param)" },
+                  "mark": { "type": "string", "description": "Mark/tag (can also be passed as query param)" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "Chat setting created" },
+          "400": { "description": "Missing ownerId or playgroundId" },
+          "500": { "description": "Internal error" }
+        }
+      },
+      "get": {
+        "summary": "Get chat setting",
+        "description": "Get chat setting by AgentMemory _id, integrationId (AI provider config), or playgroundId (AgentMemory key).",
+        "tags": ["Chat Settings"],
+        "parameters": [
+          { "name": "id", "in": "query", "required": false, "schema": { "type": "string" }, "description": "AgentMemory _id" },
+          { "name": "integrationId", "in": "query", "required": false, "schema": { "type": "string" }, "description": "Integration ID" },
+          { "name": "playgroundId", "in": "query", "required": false, "schema": { "type": "string" }, "description": "Playground ID (AgentMemory session key)" }
+        ],
+        "responses": {
+          "200": { "description": "Chat setting data" },
+          "400": { "description": "Missing id, integrationId or playgroundId" },
+          "404": { "description": "Not found" },
           "500": { "description": "Internal error" }
         }
       },
       "put": {
         "summary": "Upsert chat setting",
-        "description": "Create or update chat configuration for a portfolio.",
+        "description": "Update by AgentMemory _id, integrationId, or playgroundId.",
         "tags": ["Chat Settings"],
         "parameters": [
-          { "name": "portfolioId", "in": "query", "required": true, "schema": { "type": "string" }, "description": "Portfolio ID" }
+          { "name": "id", "in": "query", "required": false, "schema": { "type": "string" }, "description": "AgentMemory _id" },
+          { "name": "integrationId", "in": "query", "required": false, "schema": { "type": "string" }, "description": "Integration ID" },
+          { "name": "playgroundId", "in": "query", "required": false, "schema": { "type": "string" }, "description": "Playground ID (AgentMemory session key)" }
         ],
         "requestBody": {
           "content": {
@@ -871,11 +966,12 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "model": { "type": "string", "description": "LLM model ID (e.g. openai/gpt-4o)" },
-                  "temperature": { "type": "number", "description": "LLM temperature 0-1" },
-                  "maxTokens": { "type": "integer", "description": "Max tokens for responses" },
-                  "systemPrompt": { "type": "string", "description": "Custom system prompt" },
-                  "reasoningEffort": { "type": "string", "description": "Reasoning effort level" }
+                  "provider": { "type": "string", "description": "Provider name" },
+                  "config": { "type": "object", "description": "Provider configuration (API keys, URLs, etc.)" },
+                  "name": { "type": "string", "description": "Name" },
+                  "type": { "type": "string", "description": "Integration type" },
+                  "ownerId": { "type": "string", "description": "Owner ID" },
+                  "mark": { "type": "string", "description": "Mark/tag" }
                 }
               }
             }
@@ -883,20 +979,22 @@
         },
         "responses": {
           "200": { "description": "Chat setting updated" },
-          "400": { "description": "Missing portfolioId" },
+          "400": { "description": "Missing id, integrationId or playgroundId" },
           "500": { "description": "Internal error" }
         }
       },
       "delete": {
         "summary": "Delete chat setting",
-        "description": "Delete chat configuration for a portfolio.",
+        "description": "Delete by AgentMemory _id, integrationId, or playgroundId.",
         "tags": ["Chat Settings"],
         "parameters": [
-          { "name": "portfolioId", "in": "query", "required": true, "schema": { "type": "string" }, "description": "Portfolio ID" }
+          { "name": "id", "in": "query", "required": false, "schema": { "type": "string" }, "description": "AgentMemory _id" },
+          { "name": "integrationId", "in": "query", "required": false, "schema": { "type": "string" }, "description": "Integration ID" },
+          { "name": "playgroundId", "in": "query", "required": false, "schema": { "type": "string" }, "description": "Playground ID (AgentMemory session key)" }
         ],
         "responses": {
           "200": { "description": "Chat setting deleted" },
-          "400": { "description": "Missing portfolioId" },
+          "400": { "description": "Missing id, integrationId or playgroundId" },
           "404": { "description": "Not found" },
           "500": { "description": "Internal error" }
         }

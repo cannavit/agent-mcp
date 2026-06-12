@@ -1,3 +1,4 @@
+import mongoose from "mongoose";
 import { config } from "../config/index.js";
 import { decryptConfig, encryptConfig } from "../common/crypto.js";
 import { createError } from "../common/errors.js";
@@ -104,10 +105,10 @@ export async function deleteIntegration(id: string, ownerId: string | null) {
 // Playground Settings
 
 export async function getChatSettingByPlayground(playgroundId: string, _ownerId: string | null) {
-  const where: Record<string, unknown> = { id: playgroundId };
-  if (_ownerId) where.ownerId = _ownerId;
-
-  const playground = await AgentPlaygroundModel.findOne(where).lean();
+  let playground = await AgentPlaygroundModel.findOne({ id: playgroundId, ...(_ownerId ? { ownerId: _ownerId } : {}) }).lean();
+  if (!playground && mongoose.Types.ObjectId.isValid(playgroundId)) {
+    playground = await AgentPlaygroundModel.findById(playgroundId).lean();
+  }
   if (!playground) throw createError("Playground not found", 404);
 
   const integration = await IntegrationModel.findById(playground.integrationId).lean();
@@ -129,6 +130,7 @@ export async function getChatSettingByPlayground(playgroundId: string, _ownerId:
     reasoningEffort: playground.reasoningEffort,
     messages: playground.messages,
     playgroundType: playground.playgroundType,
+    tools: playground.tools || [],
     version: playground.version,
     promptId: playground.promptId,
     createdAt: playground.createdAt,
@@ -149,6 +151,7 @@ export async function upsertPlaygroundSetting(
     promptId?: string;
     reasoningEffort?: string;
     playgroundType?: string;
+    tools?: string[];
   },
 ) {
   const existing = await AgentPlaygroundModel.findOne({ id: playgroundId, ownerId }).lean();
@@ -165,6 +168,7 @@ export async function upsertPlaygroundSetting(
     if (data.promptId !== undefined) update.promptId = data.promptId;
     if (data.reasoningEffort !== undefined) update.reasoningEffort = data.reasoningEffort;
     if (data.playgroundType !== undefined) update.playgroundType = data.playgroundType;
+    if (data.tools !== undefined) update.tools = data.tools;
     const updated = await AgentPlaygroundModel.findOneAndUpdate({ id: playgroundId }, { $set: update }, { new: true }).lean();
     return updated;
   }
@@ -181,6 +185,7 @@ export async function upsertPlaygroundSetting(
     promptId: (data.promptId as any) ?? null,
     reasoningEffort: (data.reasoningEffort as any) ?? null,
     playgroundType: data.playgroundType ?? "development",
+    tools: data.tools ?? [],
     version: 1,
     createdAt: now,
     updatedAt: now,

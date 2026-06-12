@@ -9,7 +9,7 @@ import { randomUUID } from "node:crypto";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 
-const MONGODB_URI = process.env.DATABASE_URL || "mongodb://192.168.1.2:27017/TredOps?authSource=admin&directConnection=true";
+const MONGODB_URI = process.env.DATABASE_URL || "mongodb://192.168.1.2:27017/AgentLLM?authSource=admin&directConnection=true";
 
 let httpServer: any;
 let baseUrl: string;

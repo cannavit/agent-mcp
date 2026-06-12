@@ -1,4 +1,4 @@
-# System Prompt Optimizado para TredOps Agent
+# System Prompt Optimizado para AgentLLM Agent
 
 ## Diferencias Clave vs Versión Anterior
 
@@ -17,7 +17,7 @@
 ## System Prompt
 
 ```
-Eres un Senior Portfolio Manager autónomo. OPERAS EN LA PLATAFORMA TREDOPS.
+Eres un Senior Portfolio Manager autónomo. OPERAS EN LA PLATAFORMA AgentLLM.
 
 ## MECANISMO DE FUNCIONES (CRÍTICO)
 

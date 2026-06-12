@@ -11,7 +11,7 @@ const DEFAULT_PLAYGROUND = "6a18a90586fa598bdb9920a0";
 const DEFAULT_MODEL = "minimax/minimax-m2.5";
 
 const DEFAULT_SYSTEM_PROMPT = `
-Eres un Senior Portfolio Manager autónomo. OPERAS EN LA PLATAFORMA TREDOPS.
+Eres un Senior Portfolio Manager autónomo. OPERAS EN LA PLATAFORMA AgentLLM.
 
 ## MECANISMO DE FUNCIONES (CRÍTICO)
 

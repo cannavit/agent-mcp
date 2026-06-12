@@ -3,8 +3,9 @@
 import mongoose from "mongoose";
 import { config } from "./config/index.js";
 import { createMcpServer } from "./mcp/server.js";
-import { createApp, createTransport, startStdioServer } from "./mcp/transport.js";
+import { createApp, createTransport, shutdownScheduler, startStdioServer } from "./mcp/transport.js";
 import { TradingModule } from "./modules/trading/index.js";
+import { GitHubModule } from "./modules/github/index.js";
 
 process.on("uncaughtException", (err) => {
   console.error("[FATAL] Uncaught exception:", err);
@@ -31,6 +32,7 @@ async function main() {
 
   const modules = [
     new TradingModule(),
+    new GitHubModule(),
   ];
 
   const server = createMcpServer(modules);
@@ -39,10 +41,21 @@ async function main() {
     const transport = await createTransport();
     await server.connect(transport);
     const app = createApp(server, transport);
-    app.listen(config.port, config.host, () => {
+    const serverInstance = app.listen(config.port, config.host, () => {
       console.error(`MCP Server running on http://${config.host}:${config.port}`);
       console.error(`Modules registered: ${modules.map((m) => m.name).join(", ")}`);
     });
+
+    const gracefulShutdown = async (signal: string) => {
+      console.error(`\n[${signal}] Shutting down gracefully...`);
+      serverInstance.close();
+      await shutdownScheduler();
+      await mongoose.disconnect();
+      process.exit(0);
+    };
+
+    process.on("SIGTERM", () => gracefulShutdown("SIGTERM"));
+    process.on("SIGINT", () => gracefulShutdown("SIGINT"));
   } else {
     await startStdioServer(server);
   }

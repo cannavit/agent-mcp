@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { Request, Response } from "express";
-import { config } from "../config/index.js";
 import { getPlaygroundProviderModel } from "./utils/getProviderModel.js";
 import { calculateTokenCost } from "./costCalculatorAi.js";
 import { getModelsDb } from "./utils/modelsDb.js";
 import { buildForceSystemPrompt, extractOrGenerateDate } from "../forceSystemPrompt.js";
+import { loadPlaygroundMemory, savePlaygroundMemory } from "../memory/agentMemory.js";
+import { getIntegration } from "../services/integration.service.js";
 
 function parseMinimaxToolCalls(content: string): Array<{ name: string; args: Record<string, string> }> {
   const calls: Array<{ name: string; args: Record<string, string> }> = [];
@@ -39,6 +40,9 @@ function buildCallLLM(pm: { baseUrl: string; model: string; apiKey: string; temp
     if (tools.length > 0) {
       payload.tools = tools;
       payload.tool_choice = "auto";
+      console.error(`[LLM] Sending ${tools.length} tool(s) with tool_choice=auto`);
+    } else {
+      console.error(`[LLM] No tools provided to LLM call`);
     }
     const llmUrl = `${pm.baseUrl.replace(/\/+$/, "")}/chat/completions`;
     console.error(`[LLM] POST ${llmUrl} model=${pm.model} reasoning_effort=${payload.reasoning_effort} messages=${messages.length} tools=${tools.length} stream=${stream}`);
@@ -142,7 +146,7 @@ export async function handleChatPlayground(req: Request, res: Response): Promise
   const authToken = "";
 
   const body = req.body || {};
-  const { prompt: userMessage, systemPrompt, integrationId, playgroundId, model, temperature, history: inputHistory, stream: streamMode, maxTokens, reasoningEffort } = body;
+  const { prompt: userMessage, systemPrompt, integrationId, playgroundId, model, temperature, stream: streamMode, maxTokens, reasoningEffort, memoryId, ownerId, mark, promptId } = body;
   const mode = (req.query.mode as string)?.trim();
 
   if (!userMessage?.trim()) {
@@ -158,12 +162,21 @@ export async function handleChatPlayground(req: Request, res: Response): Promise
     return;
   }
 
+  const inputHistory: any[] = [];
+  if (memoryId) {
+    try {
+      const mem = await loadPlaygroundMemory(memoryId);
+      inputHistory.push(...mem.map((m) => ({ role: m.role, content: m.content })));
+    } catch {}
+  }
+
   try {
     let apiKey: string;
     let baseApiUrl: string;
     let finalModel: string;
     let finalTemp: number;
     let finalMaxTokens: number;
+    let playgroundTools: string[] = [];
 
     if (playgroundId?.trim()) {
       const pm = await getPlaygroundProviderModel(playgroundId.trim(), authToken);
@@ -174,19 +187,10 @@ export async function handleChatPlayground(req: Request, res: Response): Promise
       finalMaxTokens = maxTokens || pm.maxTokens;
       apiKey = pm.apiKey;
       baseApiUrl = pm.baseUrl;
+      playgroundTools = pm.tools || [];
       console.error(`[Playground] Using getPlaygroundProviderModel: model=${finalModel} baseUrl=${baseApiUrl} temp=${finalTemp}`);
     } else {
-      const intUrl = `${config.integrationApi.url}/api/integrations/${integrationId}`;
-      console.error(`[Playground] Fetching integration: ${intUrl}`);
-      const intRes = await fetch(intUrl, {
-        headers: { Authorization: `Bearer ${authToken}` },
-      });
-      if (!intRes.ok) {
-        const errBody = await intRes.text();
-        throw new Error(`Integration API error: ${intRes.status} - ${errBody}`);
-      }
-      const intJson: any = await intRes.json();
-      const intData = intJson.data || intJson;
+      const intData: any = await getIntegration(integrationId, null);
 
       apiKey = intData.config?.SECRET_API_KEY || intData.config?.SECRET_KEY || "";
       const providerId: string = intData.config?.PROVIDER_ID || intData.provider?.replace(/^aimodels-/, "") || "openrouter";
@@ -215,6 +219,16 @@ export async function handleChatPlayground(req: Request, res: Response): Promise
       console.error(`[Playground] Loaded ${mcpTools.length} MCP tools: [${toolNames}]`);
     } catch (e: any) {
       console.error(`[Playground] Failed to load MCP tools: ${e.message}`);
+    }
+
+    const allowTools = playgroundTools.length > 0
+      ? playgroundTools
+      : (body._agentPublishTools as string[] | undefined) || [];
+    if (allowTools.length > 0) {
+      const allowed = new Set(allowTools);
+      mcpTools = mcpTools.filter(t => allowed.has(t.function?.name || t.name));
+      hasMCP = mcpTools.length > 0;
+      console.error(`[Playground] Filtered to ${mcpTools.length} tools by selection: [${mcpTools.map((t: any) => t.function?.name || t.name).join(", ")}]`);
     }
 
     const llmMessages: any[] = [
@@ -330,6 +344,11 @@ export async function handleChatPlayground(req: Request, res: Response): Promise
                 name: tc.name,
                 args: tc.args ? JSON.parse(tc.args) : {},
               }));
+            if (toolCallsArr.length > 0) {
+              console.error(`[Playground] ✅ Model called tool(s): ${toolCallsArr.map((tc: any) => tc.name).join(", ")}`);
+            } else {
+              console.error(`[Playground] ⚠️ Model did NOT call any tool (streaming MCP path) — content="${assistantContent.slice(0, 100)}"`);
+            }
 
             const msg: any = { role: "assistant", content: assistantContent };
             if (toolCallsArr.length > 0) {
@@ -353,6 +372,7 @@ export async function handleChatPlayground(req: Request, res: Response): Promise
             }
 
             if (allToolCalls.length === 0) {
+              console.error(`[Playground] ⚠️ Model responded WITHOUT calling any tool (content length: ${assistantContent.length})`);
               finalResponse = assistantContent;
               break;
             }
@@ -397,6 +417,11 @@ export async function handleChatPlayground(req: Request, res: Response): Promise
         } catch (error: any) {
           console.error(`[Playground] Stream error:`, error);
           try { res.write(`data: ${JSON.stringify({ error: error.message })}\n\n`); } catch {}
+        }
+        if (memoryId) {
+          try {
+            await savePlaygroundMemory(memoryId, allMessages, 90, { ownerId, mark, promptId });
+          } catch (e) { console.error("[AgentChat] Save memory error (path 1):", e); }
         }
         res.write("data: [DONE]\n\n");
         res.end();
@@ -456,6 +481,12 @@ export async function handleChatPlayground(req: Request, res: Response): Promise
       const asstMsg = { role: "assistant", content: fullContent, _id: playgroundGenId(), timestamp: new Date().toISOString() };
       const history = [...(Array.isArray(inputHistory) ? inputHistory : []), userMsg, asstMsg];
 
+      if (memoryId) {
+        try {
+          await savePlaygroundMemory(memoryId, history, 90, { ownerId, mark, promptId });
+        } catch (e) { console.error("[AgentChat] Save memory error (path 2):", e); }
+      }
+
       res.write(`data: ${JSON.stringify({ type: "complete", data: { response: fullContent, history, model: finalModel, cost } })}\n\n`);
       res.write("data: [DONE]\n\n");
       res.end();
@@ -494,12 +525,16 @@ export async function handleChatPlayground(req: Request, res: Response): Promise
         }
 
         const msg = choice.message;
+        const hasToolCalls = !!(msg.tool_calls?.length || (msg.content && msg.content.includes("<invoke")));
+        console.error(`[Playground] LLM response: tool_calls=${hasToolCalls} content_length=${(msg.content || "").length} finish_reason=${choice.finish_reason}`);
+
         messages.push(msg);
         const asstMsg = { role: "assistant", content: msg.content || "", _id: playgroundGenId(), timestamp: new Date().toISOString() };
         allMessages.push(asstMsg);
 
         const toolCalls = parseContentToolCalls(msg);
         if (!toolCalls || toolCalls.length === 0) {
+          console.error(`[Playground] ⚠️ Model responded WITHOUT calling any tool (non-streaming MCP path)`);
           finalResponse = msg.content || "";
           break;
         }
@@ -540,6 +575,12 @@ export async function handleChatPlayground(req: Request, res: Response): Promise
 
       const cost = await calculateTokenCost(finalModel, totalInputTokens, totalOutputTokens);
 
+      if (memoryId) {
+        try {
+          await savePlaygroundMemory(memoryId, allMessages, 90, { ownerId, mark, promptId });
+        } catch (e) { console.error("[AgentChat] Save memory error (path 3):", e); }
+      }
+
       res.json({
         success: true,
         data: {
@@ -574,6 +615,12 @@ export async function handleChatPlayground(req: Request, res: Response): Promise
     const asstMsg = { role: "assistant", content: responseContent, _id: playgroundGenId(), timestamp: new Date().toISOString() };
     const history = [...(Array.isArray(inputHistory) ? inputHistory : []), userMsg, asstMsg];
 
+    if (memoryId) {
+      try {
+        await savePlaygroundMemory(memoryId, history, 90, { ownerId, mark, promptId });
+      } catch (e) { console.error("[AgentChat] Save memory error (path 4):", e); }
+    }
+
     res.json({ success: true, data: { response: responseContent, history, model: finalModel, cost } });
 
   } catch (error: any) {
@@ -583,4 +630,110 @@ export async function handleChatPlayground(req: Request, res: Response): Promise
       try { res.write(`data: {"error":"${error.message}"}\n\n`); res.end(); } catch {}
     }
   }
+}
+
+// ── GET /v1/agent/chat ──
+// Frontend calls this to fetch chat history by ownerId + mark + promptId
+
+export async function handleAgentChatGet(req: Request, res: Response): Promise<void> {
+  try {
+    const ownerId = (req.query.ownerId as string) || "";
+    const mark = (req.query.mark as string) || "";
+    const promptId = (req.query.promptId as string) || "";
+    const memoryId = [ownerId, mark, promptId].filter(Boolean).join("_") || "";
+    const messages = memoryId ? await loadPlaygroundMemory(memoryId) : [];
+    res.json({
+      success: true,
+      data: {
+        memoryId,
+        messages: messages.map((m) => ({
+          _id: m._id || randomUUID(),
+          role: m.role,
+          content: m.content,
+          timestamp: m.timestamp || new Date().toISOString(),
+        })),
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      },
+    });
+  } catch (error: any) {
+    console.error("[AgentChatGet] Error:", error);
+    res.status(500).json({ success: false, error: error.message });
+  }
+}
+
+// ── POST /v1/agent/chat ──
+// Frontend calls this to send a message (compatible format)
+
+export async function handleAgentChatPost(req: Request, res: Response): Promise<void> {
+  const { prompt, message } = req.body || {};
+  const userMessage = prompt?.trim() || message?.trim();
+  const { promptId, stream, mode } = req.query as Record<string, string | undefined>;
+  const model = (req.query.model as string) || req.body.model;
+  const reasoningEffort = (req.query.reasoningEffort as string) || req.body.reasoningEffort;
+  const integrationId = req.body.integrationId || (req.query.integrationId as string);
+  const temperature = req.body.temperature;
+
+  const mark = (req.query.mark as string) || req.body.mark || "";
+  let ownerId = (req.query.ownerId as string) || req.body.ownerId || "";
+
+  if (!userMessage) {
+    res.status(400).json({ success: false, error: "prompt is required in body" });
+    return;
+  }
+
+  let systemPrompt = req.body.systemPrompt || "";
+  let resolvedIntegrationId = integrationId || "";
+  let resolvedModel = model || undefined;
+  let resolvedTemperature = temperature;
+  let resolvedReasoningEffort = reasoningEffort || undefined;
+  let publishTools: string[] = [];
+
+  if (promptId && !promptId.startsWith("builtin:")) {
+    try {
+      const { getAgentPublish } = await import("./utils/getAgentPublish.js");
+      const publishConfig = await getAgentPublish(promptId);
+      if (publishConfig) {
+        systemPrompt = publishConfig.systemPrompt;
+        resolvedIntegrationId = publishConfig.integrationId;
+        resolvedModel = publishConfig.model;
+        resolvedTemperature = publishConfig.temperature;
+        resolvedReasoningEffort = publishConfig.reasoningEffort;
+        publishTools = publishConfig.tools;
+        if (!ownerId) ownerId = publishConfig.ownerId;
+      } else {
+        const { getPromptById } = await import("../prompts/services.js");
+        if (ownerId) {
+          const promptDoc = await getPromptById(ownerId, promptId);
+          if (promptDoc) systemPrompt = promptDoc.content;
+        }
+      }
+    } catch (err) {
+      console.error("[AgentChatPost] Error resolving promptId:", promptId, err);
+    }
+  }
+
+  if (!systemPrompt) {
+    systemPrompt = "Eres un asistente útil y experto en Kubernetes, infraestructura cloud y plataformas.";
+  }
+
+  const memoryId = [ownerId, mark, promptId].filter(Boolean).join("_") || playgroundGenId();
+
+  req.body = {
+    prompt: userMessage,
+    systemPrompt,
+    integrationId: resolvedIntegrationId,
+    model: resolvedModel,
+    temperature: resolvedTemperature != null ? parseFloat(resolvedTemperature) : undefined,
+    stream: stream === "true",
+    maxTokens: req.body.maxTokens,
+    reasoningEffort: resolvedReasoningEffort,
+    memoryId,
+    ownerId,
+    mark,
+    promptId: promptId || "",
+    _agentPublishTools: publishTools.length > 0 ? publishTools : undefined,
+  };
+
+  return handleChatPlayground(req, res);
 }

@@ -25,9 +25,9 @@ async function main() {
     console.log(`  - ${t.name}: ${t.description || "—"}`);
   }
 
-  console.log("\n--- getTredOpsInfo(general) ---");
+  console.log("\n--- getAgentLLMInfo(general) ---");
   const info = await client.callTool({
-    name: "getTredOpsInfo",
+    name: "getAgentLLMInfo",
     arguments: { topic: "general" },
   });
   console.log(formatResult(info));

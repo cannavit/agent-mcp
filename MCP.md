@@ -28,7 +28,7 @@ Accomplished
 - ✅ Módulo fetch reimplementado en TypeScript (desde Python)
 - ✅ Módulo time reimplementado en TypeScript (desde Python)
 - ✅ src/services/api.ts — buildServiceAuthHeaders() para llamadas salientes a API de portafolio
-- ✅ src/modules/trading/ — 7 tools migradas desde auth-integrations/src/mcp: getPortfolioContext, getOrders, getMarketData, getSignalPool, openOrder, closeOrder, getTredOpsInfo
+- ✅ src/modules/trading/ — 7 tools migradas desde auth-integrations/src/mcp: getPortfolioContext, getOrders, getMarketData, getSignalPool, openOrder, closeOrder, getAgentLLMInfo
 - ✅ src/index.ts — entry point registrando todos los módulos
 - ✅ 37 tests unitarios pasando con vitest
 - ✅ Build con TypeScript sin errores
@@ -38,11 +38,11 @@ Accomplished
 - ❌ PENDIENTE: Probar la conexión real al MCP server con el JWT del usuario
 Relevant files / directories
 Configuración del proyecto:
-- /Users/ceciliocannavaciuolo/Documents/workspace/tredops-mcp/package.json
-- /Users/ceciliocannavaciuolo/Documents/workspace/tredops-mcp/tsconfig.json
-- /Users/ceciliocannavaciuolo/Documents/workspace/tredops-mcp/vitest.config.ts
-- /Users/ceciliocannavaciuolo/Documents/workspace/tredops-mcp/.env
-- /Users/ceciliocannavaciuolo/Documents/workspace/tredops-mcp/.env.example
+- /Users/ceciliocannavaciuolo/Documents/workspace/AgentLLM-mcp/package.json
+- /Users/ceciliocannavaciuolo/Documents/workspace/AgentLLM-mcp/tsconfig.json
+- /Users/ceciliocannavaciuolo/Documents/workspace/AgentLLM-mcp/vitest.config.ts
+- /Users/ceciliocannavaciuolo/Documents/workspace/AgentLLM-mcp/.env
+- /Users/ceciliocannavaciuolo/Documents/workspace/AgentLLM-mcp/.env.example
 Config:
 - src/config/index.ts — host, port (5010), auth.jwtSecret, auth.serviceToken, portfolioApi.url
 Auth:
@@ -68,8 +68,8 @@ Módulo Trading (migrado desde auth-integrations):
 - src/modules/trading/signalPool.ts — executeGetSignalPool()
 - src/modules/trading/openOrder.ts — executeOpenOrder()
 - src/modules/trading/closeOrder.ts — executeCloseOrder() + getOpenPositionsForPortfolio()
-- src/modules/trading/tredops.ts — getTredOpsInfo() + parseTredOpsSections()
-- src/modules/trading/TREDOPS_CONTEXT.md — archivo de contexto local
+- src/modules/trading/AgentLLM.ts — getAgentLLMInfo() + parseAgentLLMSections()
+- src/modules/trading/AgentLLM_CONTEXT.md — archivo de contexto local
 - src/modules/trading/module.ts — TradingModule que registra las 7 tools
 Servicios:
 - src/services/api.ts — buildServiceAuthHeaders()

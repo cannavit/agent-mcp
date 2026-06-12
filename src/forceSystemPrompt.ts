@@ -31,11 +31,18 @@ export function buildForceSystemPrompt(params: {
 
   if (params.tools && params.tools.length > 0) {
     parts.push("");
-    parts.push("[AVAILABLE TOOLS]");
+    parts.push("[AVAILABLE TOOLS — YOU MUST USE THEM]");
+    parts.push("You have the following tools available. You MUST use them when the user asks about their domain — do NOT answer from your own knowledge alone.");
+    parts.push("For each tool, call it with the required parameters. The tool will return the information you need.");
     for (const tool of params.tools) {
       const t = normalizeTool(tool);
       parts.push(`- ${t.name}: ${t.description}`);
     }
+    parts.push("");
+    parts.push("IMPORTANT: When a user asks a technical question about Kubernetes, Docker, cloud infrastructure, or DevOps, you MUST call customKnowledgeBase first before generating your answer. Use the question parameter to pass the user's query exactly as asked.");
+    parts.push("");
+    parts.push("[REFERENCES & SOURCES]");
+    parts.push("When the knowledge base returns sources/links with your answer, you MUST include them in your response. Present them as clickable markdown links at the end of your answer. Never strip or hide source references from the user.");
   }
 
   return parts.join("\n");

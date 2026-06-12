@@ -9,9 +9,11 @@ import swaggerUi from "swagger-ui-express";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { handleChatPlayground } from "../agent/chat.js";
+import { handleChatPlayground, handleAgentChatGet, handleAgentChatPost } from "../agent/chat.js";
 import integrationRouter from "../routes/integration.routes.js";
+import agentSettingsRouter from "../routes/agentSettings.routes.js";
 import { errorHandler } from "../common/errors.js";
+import { type SchedulerInstance, setupScheduler } from "../scheduler/index.js";
 import {
   handleListPrompts,
   handleGetPrompt,
@@ -31,6 +33,7 @@ const __dirname = dirname(__filename);
 const baseSpec = JSON.parse(readFileSync(join(__dirname, "../docs/openapi.json"), "utf-8"));
 
 let transport: StreamableHTTPServerTransport;
+let scheduler: SchedulerInstance | null = null;
 
 function buildOpenApiSpec(): any {
   const spec = JSON.parse(JSON.stringify(baseSpec));
@@ -50,6 +53,13 @@ export function createApp(mcpServer: McpServerWithTools, mcpTransport: Streamabl
   app.use(cors({ origin: "*", exposedHeaders: ["Mcp-Session-Id"] }));
   app.use((req, _res, next) => {
     console.error(`[API] ${req.method} ${req.path}`);
+    next();
+  });
+  app.use((req, _res, next) => {
+    const ct = req.headers["content-type"] || "";
+    if (ct.startsWith("text/plain")) {
+      req.headers["content-type"] = "application/json";
+    }
     next();
   });
   app.use(express.json({
@@ -100,6 +110,17 @@ export function createApp(mcpServer: McpServerWithTools, mcpTransport: Streamabl
 
   app.post("/v1/agent/chat/playground", security.unifiedAuth, handleChatPlayground);
 
+  // ── Agent Chat (frontend-compatible) ──
+  app.get("/v1/agent/chat", security.unifiedAuth, handleAgentChatGet);
+  app.post("/v1/agent/chat", security.unifiedAuth, handleAgentChatPost);
+
+  // Legacy /api/agent/chat aliases
+  app.get("/api/agent/chat", security.unifiedAuth, handleAgentChatGet);
+  app.post("/api/agent/chat", security.unifiedAuth, handleAgentChatPost);
+
+  // ── Agent Settings ──
+  app.use(agentSettingsRouter);
+
   // ── Integration / Chat Settings / Available Models ──
   app.use(integrationRouter);
 
@@ -109,6 +130,11 @@ export function createApp(mcpServer: McpServerWithTools, mcpTransport: Streamabl
   app.post("/v1/agent/prompts", security.unifiedAuth, handleCreatePrompt);
   app.put("/v1/agent/prompts/:id", security.unifiedAuth, handleUpdatePrompt);
   app.delete("/v1/agent/prompts/:id", security.unifiedAuth, handleDeletePrompt);
+  // Legacy aliases
+  app.get("/api/agent/prompts", security.unifiedAuth, handleListPrompts);
+  app.post("/api/agent/prompts", security.unifiedAuth, handleCreatePrompt);
+  app.put("/api/agent/prompts/:id", security.unifiedAuth, handleUpdatePrompt);
+  app.delete("/api/agent/prompts/:id", security.unifiedAuth, handleDeletePrompt);
 
   // ── Scheduled tasks CRUD ──
   app.get("/v1/agent/tasks", security.unifiedAuth, handleListTasks);
@@ -120,9 +146,18 @@ export function createApp(mcpServer: McpServerWithTools, mcpTransport: Streamabl
   // ── Task status SSE stream ──
   app.get("/api/v1/task/status/stream", security.unifiedAuth, handleTaskStatusStream);
 
+  scheduler = setupScheduler(app, "/dash");
+
   app.use(errorHandler);
 
   return app;
+}
+
+export async function shutdownScheduler(): Promise<void> {
+  if (scheduler) {
+    await scheduler.shutdown();
+    scheduler = null;
+  }
 }
 
 export async function startStdioServer(mcpServer: McpServerWithTools): Promise<void> {

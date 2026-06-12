@@ -1,14 +1,27 @@
 import { customKnowledgeBaseTool, customKnowledgeBaseDefinition } from "./customKnowledgeBase.js";
+import {
+  gitHubSearchIssuesTool,
+  gitHubIssueDetailsTool,
+  gitHubIssueCommentsTool,
+  gitHubLatestOpenIssuesTool,
+  gitHubFindResolvedIssuesTool,
+  gitHubToolDefinitions,
+} from "./github.js";
 
 import { apiLog } from "../../services/logger.js";
 import type { MCPTool, MCPToolDefinition, MCPToolRegistry } from "./types.js";
 
 export const mcpToolRegistry: MCPToolRegistry = {
   customKnowledgeBase: customKnowledgeBaseTool,
+  gitHubSearchIssues: gitHubSearchIssuesTool,
+  gitHubIssueDetails: gitHubIssueDetailsTool,
+  gitHubIssueComments: gitHubIssueCommentsTool,
+  gitHubLatestOpenIssues: gitHubLatestOpenIssuesTool,
+  gitHubFindResolvedIssues: gitHubFindResolvedIssuesTool,
 };
 
 export function getAllToolDefinitions(): MCPToolDefinition[] {
-  return [customKnowledgeBaseDefinition];
+  return [customKnowledgeBaseDefinition, ...gitHubToolDefinitions];
 }
 
 export function getToolDefinition(name: string): MCPToolDefinition | undefined {
@@ -46,6 +59,11 @@ export async function executeMCPTool(
 
 export const toolCategories = {
   knowledge: { name: "Knowledge", description: "Knowledge base search tool", tools: ["customKnowledgeBase"] },
+  github: {
+    name: "GitHub Issues",
+    description: "Search and explore GitHub issues, discussions, and resolved solutions",
+    tools: ["gitHubSearchIssues", "gitHubIssueDetails", "gitHubIssueComments", "gitHubLatestOpenIssues", "gitHubFindResolvedIssues"],
+  },
 };
 
 export { customKnowledgeBaseTool, customKnowledgeBaseDefinition };

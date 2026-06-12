@@ -1,2 +1,2 @@
-export { AgentMemoryPlayground, loadPlaygroundMemory, savePlaygroundMemory } from "./agentMemory.js";
+export { AgentMemoryPlayground, loadPlaygroundMemory, savePlaygroundMemory, createChatSetting, getChatSetting, getChatSettingById, updateChatSettingById, deleteChatSettingById, listChatSettings } from "./agentMemory.js";
 export type { IMemoryMessage, IAgentMemoryPlayground } from "./agentMemory.js";

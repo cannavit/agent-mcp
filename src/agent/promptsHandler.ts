@@ -11,8 +11,15 @@ import {
   listTasks,
   getTask,
 } from "../prompts/services.js";
-function getOwnerId(_req: Request): string {
-  return "";
+function getOwnerId(req: Request): string {
+  const auth = req.headers.authorization;
+  if (auth?.startsWith("Bearer ")) {
+    try {
+      const payload = JSON.parse(Buffer.from(auth.split(".")[1], "base64url").toString());
+      if (typeof payload.userId === "string" && payload.userId.length === 24) return payload.userId;
+    } catch {}
+  }
+  return "000000000000000000000000";
 }
 
 // ── GET /v1/agent/prompts ──

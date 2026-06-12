@@ -9,6 +9,7 @@ import {
   upsertPlaygroundSetting,
   deletePlaygroundSetting,
 } from "../services/integration.service.js";
+import { createChatSetting, getChatSetting, getChatSettingById, updateChatSettingById, deleteChatSettingById, listChatSettings, loadPlaygroundMemory } from "../memory/index.js";
 import { fetchModelsDevData } from "../agent/utils/modelsDev.js";
 import { getCachedProviderModels, setCachedProviderModels } from "../services/providerModels.service.js";
 import { getReasoningModes } from "../agent/utils/reasoningModes.js";
@@ -20,9 +21,165 @@ function getOwnerId(_req: Request): string | null {
   return null;
 }
 
+// ── Chat Settings (without portfolioId) ────────────────────────────────
+
+async function handleGetChatSetting(req: Request, res: Response, next: NextFunction) {
+  try {
+    const id = req.query.id as string;
+    const integrationId = req.query.integrationId as string;
+    const playgroundId = req.query.playgroundId as string;
+
+    if (id) {
+      const doc = await getChatSettingById(id);
+      if (!doc) {
+        res.status(404).json({ success: false, error: "Chat setting not found" });
+        return;
+      }
+      res.json({ success: true, data: doc });
+      return;
+    }
+
+    if (playgroundId) {
+      const doc = await getChatSetting(playgroundId);
+      if (!doc) {
+        res.status(404).json({ success: false, error: "Chat setting not found" });
+        return;
+      }
+      res.json({ success: true, data: doc });
+      return;
+    }
+
+    if (!integrationId) {
+      res.status(400).json({ success: false, error: "id, integrationId or playgroundId query parameter is required" });
+      return;
+    }
+    const ownerId = getOwnerId(req);
+    const result = await getIntegration(integrationId, ownerId);
+    res.json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function handleUpsertChatSetting(req: Request, res: Response, next: NextFunction) {
+  try {
+    const id = req.query.id as string;
+    const integrationId = req.query.integrationId as string;
+    const playgroundId = req.query.playgroundId as string;
+
+    if (id) {
+      const data = req.body || {};
+      const doc = await updateChatSettingById(id, {
+        name: data.name,
+        mark: data.mark,
+        ownerId: data.ownerId,
+      });
+      if (!doc) {
+        res.status(404).json({ success: false, error: "Chat setting not found" });
+        return;
+      }
+      res.json({ success: true, data: doc });
+      return;
+    }
+
+    if (playgroundId) {
+      const data = req.body || {};
+      await createChatSetting(playgroundId, {
+        ownerId: data.ownerId || req.query.ownerId as string || "",
+        mark: data.mark || req.query.mark as string || "",
+        name: data.name || "",
+      });
+      res.json({ success: true, data: { playgroundId } });
+      return;
+    }
+
+    if (!integrationId) {
+      res.status(400).json({ success: false, error: "id, integrationId or playgroundId query parameter is required" });
+      return;
+    }
+    const ownerId = getOwnerId(req);
+    const result = await updateIntegration(integrationId, ownerId, req.body);
+    res.json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function handleDeleteChatSetting(req: Request, res: Response, next: NextFunction) {
+  try {
+    const id = req.query.id as string;
+    const integrationId = req.query.integrationId as string;
+    const playgroundId = req.query.playgroundId as string;
+
+    if (id) {
+      const deleted = await deleteChatSettingById(id);
+      if (!deleted) {
+        res.status(404).json({ success: false, error: "Chat setting not found" });
+        return;
+      }
+      res.json({ success: true });
+      return;
+    }
+
+    if (playgroundId) {
+      const { AgentMemoryPlayground } = await import("../memory/index.js");
+      await AgentMemoryPlayground.deleteOne({ playgroundId });
+      res.json({ success: true });
+      return;
+    }
+
+    if (!integrationId) {
+      res.status(400).json({ success: false, error: "id, integrationId or playgroundId query parameter is required" });
+      return;
+    }
+    const ownerId = getOwnerId(req);
+    await deleteIntegration(integrationId, ownerId);
+    res.json({ success: true });
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function handleCreateChatSetting(req: Request, res: Response, next: NextFunction) {
+  try {
+    const ownerId = (req.query.ownerId as string) || req.body.ownerId;
+    const mark = (req.query.mark as string) || req.body.mark || "";
+    const { name, playgroundId } = req.body || {};
+
+    if (!ownerId) {
+      res.status(400).json({ success: false, error: "ownerId is required (query or body)" });
+      return;
+    }
+    if (!playgroundId) {
+      res.status(400).json({ success: false, error: "playgroundId is required in body" });
+      return;
+    }
+
+    const doc = await createChatSetting(playgroundId, { ownerId, mark, name: name || "" });
+    res.status(201).json({ success: true, data: doc });
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function handleListChatSettings(req: Request, res: Response, next: NextFunction) {
+  try {
+    const ownerId = (req.query.ownerId as string) || "";
+    const mark = (req.query.mark as string) || "";
+    if (!ownerId) {
+      res.status(400).json({ success: false, error: "ownerId query parameter is required" });
+      return;
+    }
+    const result = await listChatSettings(ownerId, mark || undefined);
+    res.json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+}
+
 // ── Playground Settings ──────────────────────────────────────────────
 
-router.get("/v1/chat-setting/playground", async (req: Request, res: Response, next: NextFunction) => {
+async function handleGetPlaygroundSetting(req: Request, res: Response, next: NextFunction) {
   try {
     const playgroundId = req.query.playgroundId as string;
     if (!playgroundId) {
@@ -35,9 +192,9 @@ router.get("/v1/chat-setting/playground", async (req: Request, res: Response, ne
   } catch (err) {
     next(err);
   }
-});
+}
 
-router.put("/v1/chat-setting/playground", async (req: Request, res: Response, next: NextFunction) => {
+async function handleUpsertPlaygroundSetting(req: Request, res: Response, next: NextFunction) {
   try {
     const playgroundId = req.query.playgroundId as string;
     if (!playgroundId) {
@@ -50,9 +207,9 @@ router.put("/v1/chat-setting/playground", async (req: Request, res: Response, ne
   } catch (err) {
     next(err);
   }
-});
+}
 
-router.delete("/v1/chat-setting/playground", async (req: Request, res: Response, next: NextFunction) => {
+async function handleDeletePlaygroundSetting(req: Request, res: Response, next: NextFunction) {
   try {
     const playgroundId = req.query.playgroundId as string;
     if (!playgroundId) {
@@ -65,11 +222,11 @@ router.delete("/v1/chat-setting/playground", async (req: Request, res: Response,
   } catch (err) {
     next(err);
   }
-});
+}
 
 // ── Integrations CRUD ──────────────────────────────────────────────────
 
-router.get("/v1/integrations", async (req: Request, res: Response, next: NextFunction) => {
+async function handleListIntegrations(req: Request, res: Response, next: NextFunction) {
   try {
     const ownerId = getOwnerId(req);
     const type = req.query.type as string | undefined;
@@ -78,9 +235,9 @@ router.get("/v1/integrations", async (req: Request, res: Response, next: NextFun
   } catch (err) {
     next(err);
   }
-});
+}
 
-router.post("/v1/integrations", async (req: Request, res: Response, next: NextFunction) => {
+async function handleCreateIntegration(req: Request, res: Response, next: NextFunction) {
   try {
     const ownerId = getOwnerId(req);
     const result = await createIntegration(ownerId || "", req.body);
@@ -88,9 +245,9 @@ router.post("/v1/integrations", async (req: Request, res: Response, next: NextFu
   } catch (err) {
     next(err);
   }
-});
+}
 
-router.get("/v1/integrations/:id", async (req: Request, res: Response, next: NextFunction) => {
+async function handleGetIntegration(req: Request, res: Response, next: NextFunction) {
   try {
     const ownerId = getOwnerId(req);
     const id = req.params.id as string;
@@ -99,9 +256,9 @@ router.get("/v1/integrations/:id", async (req: Request, res: Response, next: Nex
   } catch (err) {
     next(err);
   }
-});
+}
 
-router.put("/v1/integrations/:id", async (req: Request, res: Response, next: NextFunction) => {
+async function handleUpdateIntegration(req: Request, res: Response, next: NextFunction) {
   try {
     const ownerId = getOwnerId(req);
     const id = req.params.id as string;
@@ -110,9 +267,9 @@ router.put("/v1/integrations/:id", async (req: Request, res: Response, next: Nex
   } catch (err) {
     next(err);
   }
-});
+}
 
-router.delete("/v1/integrations/:id", async (req: Request, res: Response, next: NextFunction) => {
+async function handleDeleteIntegration(req: Request, res: Response, next: NextFunction) {
   try {
     const ownerId = getOwnerId(req);
     const id = req.params.id as string;
@@ -121,9 +278,40 @@ router.delete("/v1/integrations/:id", async (req: Request, res: Response, next: 
   } catch (err) {
     next(err);
   }
-});
+}
 
-// ── Agent Flow ─────────────────────────────────────────────────────────
+// ── V1 Routes ───────────────────────────────────────────────────────────
+
+router.get("/v1/chat-settings", handleListChatSettings);
+router.get("/v1/chat-setting", handleGetChatSetting);
+router.post("/v1/chat-setting", handleCreateChatSetting);
+router.put("/v1/chat-setting", handleUpsertChatSetting);
+router.delete("/v1/chat-setting", handleDeleteChatSetting);
+
+router.get("/v1/chat-setting/playground", handleGetPlaygroundSetting);
+router.put("/v1/chat-setting/playground", handleUpsertPlaygroundSetting);
+router.delete("/v1/chat-setting/playground", handleDeletePlaygroundSetting);
+
+router.get("/v1/integrations", handleListIntegrations);
+router.post("/v1/integrations", handleCreateIntegration);
+router.get("/v1/integrations/:id", handleGetIntegration);
+router.put("/v1/integrations/:id", handleUpdateIntegration);
+router.delete("/v1/integrations/:id", handleDeleteIntegration);
+
+// ── Legacy API Compatibility Routes ─────────────────────────────────────
+// Migrated from auth-integrations (port 4020 → port 5010)
+
+router.get("/api/integration/v1/chat-setting/playground", handleGetPlaygroundSetting);
+router.put("/api/integration/v1/chat-setting/playground", handleUpsertPlaygroundSetting);
+router.delete("/api/integration/v1/chat-setting/playground", handleDeletePlaygroundSetting);
+
+router.get("/api/integrations", handleListIntegrations);
+router.post("/api/integrations", handleCreateIntegration);
+router.get("/api/integrations/:id", handleGetIntegration);
+router.put("/api/integrations/:id", handleUpdateIntegration);
+router.delete("/api/integrations/:id", handleDeleteIntegration);
+
+// ── Agent Flow / Available Models ─────────────────────────────────────
 
 async function getProviderIntegrationData(integrationId: string, ownerId: string | null) {
   const integration = await getIntegration(integrationId, ownerId);
@@ -139,7 +327,7 @@ async function getProviderIntegrationData(integrationId: string, ownerId: string
   };
 }
 
-router.get("/available-models", async (req: Request, res: Response, next: NextFunction) => {
+async function handleAvailableModels(req: Request, res: Response, next: NextFunction) {
   try {
     const integrationId = req.query.integrationId as string;
     if (!integrationId) {
@@ -252,7 +440,10 @@ router.get("/available-models", async (req: Request, res: Response, next: NextFu
   } catch (err) {
     next(err);
   }
-});
+}
+
+router.get("/available-models", handleAvailableModels);
+router.get("/api/agent-flow/available-models", handleAvailableModels);
 
 async function fetchModelsFromProviderApi(apiUrl: string, provider: string, apiKey?: string) {
   try {
@@ -370,7 +561,7 @@ router.get("/v1/mcp", async (_req: Request, res: Response, next: NextFunction) =
   }
 });
 
-router.get("/v1/reasoning", async (req: Request, res: Response, next: NextFunction) => {
+async function handleReasoning(req: Request, res: Response, next: NextFunction) {
   try {
     const modelId = req.query.model as string;
     if (!modelId) {
@@ -382,6 +573,9 @@ router.get("/v1/reasoning", async (req: Request, res: Response, next: NextFuncti
   } catch (err) {
     next(err);
   }
-});
+}
+
+router.get("/v1/reasoning", handleReasoning);
+router.get("/api/agent-flow/v1/reasoning", handleReasoning);
 
 export default router;

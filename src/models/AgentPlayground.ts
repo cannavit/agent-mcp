@@ -14,6 +14,7 @@ export interface IAgentPlayground extends Omit<Document, 'model'> {
   integrationId: string;
   messages: any[];
   reasoningEffort?: string;
+  tools: string[];
   version: number;
   published: boolean;
   publishedVersion?: number;
@@ -36,6 +37,7 @@ const AgentPlaygroundSchema = new Schema<IAgentPlayground>({
   integrationId: { type: String, default: "" },
   messages: { type: Schema.Types.Mixed, default: [] },
   reasoningEffort: { type: String },
+  tools: { type: [String], default: [] },
   version: { type: Number, default: 1 },
   published: { type: Boolean, default: false },
   publishedVersion: { type: Number },

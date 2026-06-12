@@ -1,4 +1,4 @@
-# TredOps MCP - Guía de Integración V2
+# AgentLLM MCP - Guía de Integración V2
 
 ## Índice
 
@@ -19,11 +19,11 @@
 
 ## 1. Descripción General
 
-**TredOps MCP** es un servidor MCP (Model Context Protocol) que expone **20 herramientas** organizadas en 5 módulos:
+**AgentLLM MCP** es un servidor MCP (Model Context Protocol) que expone **20 herramientas** organizadas en 5 módulos:
 
 | Módulo | Cantidad | Tools |
 |---|---|---|
-| **trading** | 7 | `getPortfolioContext`, `getOrders`, `getMarketData`, `getSignalPool`, `openOrder`, `closeOrder`, `getTredOpsInfo` |
+| **trading** | 7 | `getPortfolioContext`, `getOrders`, `getMarketData`, `getSignalPool`, `openOrder`, `closeOrder`, `getAgentLLMInfo` |
 | **sequential-thinking** | 1 | `sequential_thinking` |
 | **memory** | 9 | `create_entities`, `create_relations`, `add_observations`, `delete_entities`, `delete_observations`, `delete_relations`, `read_graph`, `search_nodes`, `open_nodes` |
 | **fetch** | 1 | `fetch` |
@@ -451,7 +451,7 @@ console.log("Sub-agentes:", Object.keys(subAgentsRegistry));
 | `getSignalPool` | `tradeDate` (opt), `stages` (opt), `marks` (opt), `limit` (opt), `page` (opt) | Señales de trading |
 | `openOrder` | `portfolioId` (req), `orderId` (req), `capital` (opt) | Abrir posición |
 | `closeOrder` | `portfolioId` (req), `symbol` (req) | Cerrar posición |
-| `getTredOpsInfo` | `topic` (opt) | Info de la plataforma |
+| `getAgentLLMInfo` | `topic` (opt) | Info de la plataforma |
 
 ### Sequential Thinking
 

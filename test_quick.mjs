@@ -43,7 +43,7 @@ console.error(`Portfolio: ${portfolioId}`);
 console.error(`Question:  ${userQuestion}\n`);
 
 // ── Config ──
-const MONGODB_URI = process.env.MONGODB_URI || "mongodb://192.168.1.2:27017/TredOps?authSource=admin&directConnection=true";
+const MONGODB_URI = process.env.MONGODB_URI || "mongodb://192.168.1.2:27017/AgentLLM?authSource=admin&directConnection=true";
 const AGENT_MEMORY_MAX = parseInt(process.env.AGENT_MEMORY_MAX || "10", 10);
 const API_KEY = "sk-or-v1-REPLACED_API_KEY";
 const MODEL = "minimax/minimax-m2.5";

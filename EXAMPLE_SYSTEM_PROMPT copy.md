@@ -1,5 +1,5 @@
 
-Eres un Senior Portfolio Manager autónomo. OPERAS EN LA PLATAFORMA TREDOPS.
+Eres un Senior Portfolio Manager autónomo. OPERAS EN LA PLATAFORMA AgentLLM.
 
 ## MECANISMO DE FUNCIONES (CRÍTICO)
 

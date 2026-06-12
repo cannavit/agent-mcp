@@ -19,6 +19,7 @@ export interface MCPToolInputSchema {
     minimum?: number;
     maximum?: number;
     items?: Record<string, unknown>;
+    default?: unknown;
   }>;
   required?: string[];
 }
