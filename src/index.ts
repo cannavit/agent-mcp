@@ -4,6 +4,7 @@ import mongoose from "mongoose";
 import { config } from "./config/index.js";
 import { createMcpServer } from "./mcp/server.js";
 import { createApp, createTransport, shutdownScheduler, startStdioServer } from "./mcp/transport.js";
+import { seedAdminUser } from "./services/auth.service.js";
 import { TradingModule } from "./modules/trading/index.js";
 import { GitHubModule } from "./modules/github/index.js";
 
@@ -29,6 +30,12 @@ async function connectDb() {
 
 async function main() {
   await connectDb();
+
+  try {
+    await seedAdminUser();
+  } catch (err) {
+    console.error("[AUTH] Failed to seed admin user:", (err as Error)?.message);
+  }
 
   const modules = [
     new TradingModule(),

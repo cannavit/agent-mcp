@@ -4,7 +4,7 @@ import { getPlaygroundProviderModel } from "./utils/getProviderModel.js";
 import { calculateTokenCost } from "./costCalculatorAi.js";
 import { getModelsDb } from "./utils/modelsDb.js";
 import { buildForceSystemPrompt, extractOrGenerateDate } from "../forceSystemPrompt.js";
-import { loadPlaygroundMemory, savePlaygroundMemory } from "../memory/agentMemory.js";
+import { loadMemoryById, saveMemoryById } from "../memory/agentMemory.js";
 import { getIntegration } from "../services/integration.service.js";
 
 function parseMinimaxToolCalls(content: string): Array<{ name: string; args: Record<string, string> }> {
@@ -165,7 +165,7 @@ export async function handleChatPlayground(req: Request, res: Response): Promise
   const inputHistory: any[] = [];
   if (memoryId) {
     try {
-      const mem = await loadPlaygroundMemory(memoryId);
+      const mem = await loadMemoryById(memoryId);
       inputHistory.push(...mem.map((m) => ({ role: m.role, content: m.content })));
     } catch {}
   }
@@ -420,7 +420,7 @@ export async function handleChatPlayground(req: Request, res: Response): Promise
         }
         if (memoryId) {
           try {
-            await savePlaygroundMemory(memoryId, allMessages, 90, { ownerId, mark, promptId });
+            await saveMemoryById(memoryId, allMessages, 90, { ownerId, mark, promptId });
           } catch (e) { console.error("[AgentChat] Save memory error (path 1):", e); }
         }
         res.write("data: [DONE]\n\n");
@@ -483,7 +483,7 @@ export async function handleChatPlayground(req: Request, res: Response): Promise
 
       if (memoryId) {
         try {
-          await savePlaygroundMemory(memoryId, history, 90, { ownerId, mark, promptId });
+          await saveMemoryById(memoryId, history, 90, { ownerId, mark, promptId });
         } catch (e) { console.error("[AgentChat] Save memory error (path 2):", e); }
       }
 
@@ -577,7 +577,7 @@ export async function handleChatPlayground(req: Request, res: Response): Promise
 
       if (memoryId) {
         try {
-          await savePlaygroundMemory(memoryId, allMessages, 90, { ownerId, mark, promptId });
+          await saveMemoryById(memoryId, allMessages, 90, { ownerId, mark, promptId });
         } catch (e) { console.error("[AgentChat] Save memory error (path 3):", e); }
       }
 
@@ -617,7 +617,7 @@ export async function handleChatPlayground(req: Request, res: Response): Promise
 
     if (memoryId) {
       try {
-        await savePlaygroundMemory(memoryId, history, 90, { ownerId, mark, promptId });
+        await saveMemoryById(memoryId, history, 90, { ownerId, mark, promptId });
       } catch (e) { console.error("[AgentChat] Save memory error (path 4):", e); }
     }
 
@@ -637,15 +637,25 @@ export async function handleChatPlayground(req: Request, res: Response): Promise
 
 export async function handleAgentChatGet(req: Request, res: Response): Promise<void> {
   try {
+    const agentMemoryId = (req.query.agentMemoryId as string) || "";
     const ownerId = (req.query.ownerId as string) || "";
     const mark = (req.query.mark as string) || "";
     const promptId = (req.query.promptId as string) || "";
-    const memoryId = [ownerId, mark, promptId].filter(Boolean).join("_") || "";
-    const messages = memoryId ? await loadPlaygroundMemory(memoryId) : [];
+
+    let messages: any[] = [];
+    if (agentMemoryId) {
+      messages = await loadMemoryById(agentMemoryId);
+    } else {
+      const memoryId = [ownerId, mark, promptId].filter(Boolean).join("_") || "";
+      if (memoryId) {
+        messages = await loadMemoryById(memoryId);
+      }
+    }
+
     res.json({
       success: true,
       data: {
-        memoryId,
+        memoryId: agentMemoryId || [ownerId, mark, promptId].filter(Boolean).join("_") || "",
         messages: messages.map((m) => ({
           _id: m._id || randomUUID(),
           role: m.role,
@@ -668,14 +678,28 @@ export async function handleAgentChatGet(req: Request, res: Response): Promise<v
 export async function handleAgentChatPost(req: Request, res: Response): Promise<void> {
   const { prompt, message } = req.body || {};
   const userMessage = prompt?.trim() || message?.trim();
-  const { promptId, stream, mode } = req.query as Record<string, string | undefined>;
+  const { stream, mode } = req.query as Record<string, string | undefined>;
   const model = (req.query.model as string) || req.body.model;
   const reasoningEffort = (req.query.reasoningEffort as string) || req.body.reasoningEffort;
   const integrationId = req.body.integrationId || (req.query.integrationId as string);
   const temperature = req.body.temperature;
 
-  const mark = (req.query.mark as string) || req.body.mark || "";
+  const agentMemoryId = (req.query.agentMemoryId as string) || req.body.agentMemoryId;
+  let promptId = (req.query.promptId as string) || req.body.promptId || "";
+  let mark = (req.query.mark as string) || req.body.mark || "";
   let ownerId = (req.query.ownerId as string) || req.body.ownerId || "";
+
+  if (agentMemoryId) {
+    const { getChatSettingById } = await import("../memory/index.js");
+    const doc = await getChatSettingById(agentMemoryId);
+    if (!doc) {
+      res.status(400).json({ success: false, error: "AgentMemory not found" });
+      return;
+    }
+    if (!promptId) promptId = doc.promptId || "";
+    if (!mark) mark = doc.mark || "";
+    if (!ownerId) ownerId = doc.ownerId || "";
+  }
 
   if (!userMessage) {
     res.status(400).json({ success: false, error: "prompt is required in body" });
@@ -683,7 +707,7 @@ export async function handleAgentChatPost(req: Request, res: Response): Promise<
   }
 
   let systemPrompt = req.body.systemPrompt || "";
-  let resolvedIntegrationId = integrationId || "";
+  let resolvedIntegrationId = "";
   let resolvedModel = model || undefined;
   let resolvedTemperature = temperature;
   let resolvedReasoningEffort = reasoningEffort || undefined;
@@ -717,7 +741,7 @@ export async function handleAgentChatPost(req: Request, res: Response): Promise<
     systemPrompt = "Eres un asistente útil y experto en Kubernetes, infraestructura cloud y plataformas.";
   }
 
-  const memoryId = [ownerId, mark, promptId].filter(Boolean).join("_") || playgroundGenId();
+  const memoryId = agentMemoryId || [ownerId, mark, promptId].filter(Boolean).join("_") || playgroundGenId();
 
   req.body = {
     prompt: userMessage,

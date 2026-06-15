@@ -1,13 +1,5 @@
-import type express from "express";
+import { authenticate, optionalAuth } from "./middleware.js";
 
-const unifiedAuth = (
-  _req: express.Request,
-  _res: express.Response,
-  next: express.NextFunction,
-) => {
-  next();
-};
-
-const security = { unifiedAuth };
+const security = { authenticate, optionalAuth, unifiedAuth: authenticate };
 
 export default security;

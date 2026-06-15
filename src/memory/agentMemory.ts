@@ -102,6 +102,36 @@ export async function savePlaygroundMemory(
   );
 }
 
+export async function loadMemoryById(id: string): Promise<IMemoryMessage[]> {
+  const doc = await AgentMemoryPlayground.findById(id).lean();
+  return doc?.messages ?? [];
+}
+
+export async function saveMemoryById(
+  id: string,
+  messages: IMemoryMessage[],
+  maxEntries = 90,
+  meta?: { ownerId?: string; mark?: string; promptId?: string; name?: string },
+): Promise<void> {
+  const clean = messages.slice(-maxEntries).map(({ _id, ...m }) => ({
+    role: m.role,
+    content: m.content,
+    tool_call_id: m.tool_call_id,
+    name: m.name,
+    timestamp: m.timestamp ? (m.timestamp instanceof Date ? m.timestamp : new Date(m.timestamp)) : new Date(),
+  }));
+  const $set: Record<string, any> = {
+    messages: clean,
+    maxEntries,
+    updatedAt: new Date(),
+  };
+  if (meta?.ownerId) $set.ownerId = meta.ownerId;
+  if (meta?.mark) $set.mark = meta.mark;
+  if (meta?.promptId) $set.promptId = meta.promptId;
+  if (meta?.name) $set.name = meta.name;
+  await AgentMemoryPlayground.findByIdAndUpdate(id, { $set });
+}
+
 export async function getChatSetting(playgroundId: string): Promise<IAgentMemoryPlayground | null> {
   return AgentMemoryPlayground.findOne({ playgroundId }).lean();
 }
@@ -112,13 +142,14 @@ export async function getChatSettingById(id: string): Promise<IAgentMemoryPlaygr
 
 export async function updateChatSettingById(
   id: string,
-  data: { name?: string; mark?: string; ownerId?: string },
+  data: { name?: string; mark?: string; ownerId?: string; promptId?: string },
 ): Promise<IAgentMemoryPlayground | null> {
   const $set: Record<string, any> = { updatedAt: new Date() };
   if (data.name !== undefined) $set.name = data.name;
   if (data.mark !== undefined) $set.mark = data.mark;
   if (data.ownerId !== undefined) $set.ownerId = data.ownerId;
-  return AgentMemoryPlayground.findByIdAndUpdate(id, { $set }, { new: true }).lean();
+  if (data.promptId !== undefined) $set.promptId = data.promptId;
+  return AgentMemoryPlayground.findByIdAndUpdate(id, { $set }, { returnDocument: "after" }).lean();
 }
 
 export async function deleteChatSettingById(id: string): Promise<boolean> {
@@ -138,23 +169,22 @@ export async function listChatSettings(ownerId: string, mark?: string): Promise<
 
 export async function createChatSetting(
   playgroundId: string,
-  meta: { ownerId: string; mark: string; name: string },
+  meta: { ownerId: string; mark: string; name: string; promptId?: string },
 ): Promise<IAgentMemoryPlayground> {
   await ensureIndexes();
+  const $set: Record<string, any> = {
+    playgroundId,
+    ownerId: meta.ownerId,
+    mark: meta.mark,
+    name: meta.name,
+    messages: [],
+    maxEntries: 90,
+    updatedAt: new Date(),
+  };
+  if (meta.promptId) $set.promptId = meta.promptId;
   const doc = await AgentMemoryPlayground.findOneAndUpdate(
     { playgroundId },
-    {
-      $set: {
-        playgroundId,
-        ownerId: meta.ownerId,
-        mark: meta.mark,
-        name: meta.name,
-        messages: [],
-        maxEntries: 90,
-        updatedAt: new Date(),
-      },
-      $setOnInsert: { createdAt: new Date() },
-    },
+    { $set, $setOnInsert: { createdAt: new Date() } },
     { upsert: true, returnDocument: "after" },
   );
   if (!doc) throw new Error("Failed to create chat setting");

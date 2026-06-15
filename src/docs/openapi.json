@@ -187,15 +187,22 @@
     "/v1/agent/chat": {
       "post": {
         "summary": "Agent chat",
-        "description": "Send a message to the agent using a prompt resolved by ID. Supports streaming via SSE when stream=true.",
+        "description": "Send a message to the agent. Resolves prompt config from AgentMemory doc if agentMemoryId is provided, otherwise from promptId. Supports streaming via SSE when stream=true.",
         "tags": ["Agent"],
         "parameters": [
           {
+            "name": "agentMemoryId",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string" },
+            "description": "AgentMemory _id from chat-setting. If provided, promptId, ownerId and mark are resolved from this document."
+          },
+          {
             "name": "promptId",
             "in": "query",
-            "required": true,
+            "required": false,
             "schema": { "type": "string" },
-            "description": "Prompt ID (MongoDB _id of a custom prompt)."
+            "description": "Prompt ID (MongoDB _id of a custom prompt). Optional if agentMemoryId is provided."
           },
           {
             "name": "stream",
@@ -237,14 +244,14 @@
             "in": "query",
             "required": false,
             "schema": { "type": "string", "enum": ["agentTask", "chat"] },
-            "description": "Tag to categorize the chat session (e.g. agentTask, chat)"
+            "description": "Tag to categorize the chat session. Optional if agentMemoryId is provided."
           },
           {
             "name": "ownerId",
             "in": "query",
             "required": false,
             "schema": { "type": "string" },
-            "description": "Owner ID to link the chat to a user or task. Falls back to the ownerId from the published prompt config."
+            "description": "Owner ID to link the chat to a user or task. Falls back to the ownerId from the published prompt config or AgentMemory doc."
           }
         ],
         "requestBody": {
@@ -867,11 +874,10 @@
     "/v1/chat-settings": {
       "get": {
         "summary": "List chat settings",
-        "description": "Retrieve all chat settings (playgroundId and name) for a given ownerId.",
+        "description": "Retrieve chat settings for the authenticated owner. Owner ID is extracted from the JWT token.",
         "tags": ["Chat Settings"],
         "parameters": [
-          { "name": "ownerId", "in": "query", "required": true, "schema": { "type": "string" }, "description": "Owner ID to filter chat settings" },
-          { "name": "mark", "in": "query", "required": false, "schema": { "type": "string", "enum": ["agentTask", "chat"] }, "description": "Optional tag filter. If omitted, returns all marks." }
+          { "name": "mark", "in": "query", "required": false, "schema": { "type": "string", "enum": ["agentTask", "chat"] }, "description": "Optional tag filter. Defaults to 'chat' if omitted." }
         ],
         "responses": {
           "200": {
@@ -887,7 +893,7 @@
                       "items": {
                         "type": "object",
                         "properties": {
-                          "_id": { "type": "string", "description": "AgentMemory document ID" },
+                          "id": { "type": "string", "description": "AgentMemory document ID" },
                           "playgroundId": { "type": "string" },
                           "name": { "type": "string" },
                           "mark": { "type": "string" }
@@ -899,7 +905,6 @@
               }
             }
           },
-          "400": { "description": "Missing ownerId" },
           "500": { "description": "Internal error" }
         }
       }
@@ -907,11 +912,10 @@
     "/v1/chat-setting": {
       "post": {
         "summary": "Create chat setting",
-        "description": "Create a new chat setting linked to an AgentMemory entry. Requires ownerId and optionally mark. Also creates an AgentMemory document.",
+        "description": "Create a new chat setting linked to an AgentMemory entry. Owner ID is extracted from the JWT token. Mark defaults to 'chat' if not specified. Also creates an AgentMemory document.",
         "tags": ["Chat Settings"],
         "parameters": [
-          { "name": "ownerId", "in": "query", "required": true, "schema": { "type": "string" }, "description": "Owner ID (user or task ID)" },
-          { "name": "mark", "in": "query", "required": false, "schema": { "type": "string", "enum": ["agentTask", "chat"] }, "description": "Tag to categorize the chat session" }
+          { "name": "mark", "in": "query", "required": false, "schema": { "type": "string", "enum": ["agentTask", "chat"] }, "description": "Tag to categorize the chat session. Defaults to 'chat' if omitted." }
         ],
         "requestBody": {
           "content": {
@@ -922,7 +926,6 @@
                 "properties": {
                   "playgroundId": { "type": "string", "description": "Unique ID for the chat session" },
                   "name": { "type": "string", "description": "Chat name" },
-                  "ownerId": { "type": "string", "description": "Owner ID (can also be passed as query param)" },
                   "mark": { "type": "string", "description": "Mark/tag (can also be passed as query param)" }
                 }
               }
@@ -931,7 +934,7 @@
         },
         "responses": {
           "201": { "description": "Chat setting created" },
-          "400": { "description": "Missing ownerId or playgroundId" },
+          "400": { "description": "Missing playgroundId" },
           "500": { "description": "Internal error" }
         }
       },
@@ -970,8 +973,7 @@
                   "config": { "type": "object", "description": "Provider configuration (API keys, URLs, etc.)" },
                   "name": { "type": "string", "description": "Name" },
                   "type": { "type": "string", "description": "Integration type" },
-                  "ownerId": { "type": "string", "description": "Owner ID" },
-                  "mark": { "type": "string", "description": "Mark/tag" }
+                  "mark": { "type": "string", "description": "Mark/tag. Defaults to 'chat' if creating via playgroundId." }
                 }
               }
             }
@@ -1109,6 +1111,377 @@
           "500": { "description": "Internal error" }
         }
       }
+    },
+    "/auth/signup": {
+      "post": {
+        "summary": "Create user (first user = admin, subsequent requires ADMIN role)",
+        "description": "If no users exist, creates the first ADMIN user (no auth required). You may optionally provide a password for the first user; otherwise a temporary password is generated. Subsequent calls require ADMIN role and create DEVELOPER or USER with a temporary password.",
+        "tags": ["Authentication"],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["username"],
+                "properties": {
+                  "username": { "type": "string", "description": "Unique username" },
+                  "password": { "type": "string", "description": "Custom password (only for first user, optional)" },
+                  "role": { "type": "string", "enum": ["DEVELOPER", "USER"], "description": "User role (required for non-first users)" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "User created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": { "type": "boolean" },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "username": { "type": "string" },
+                        "temporaryPassword": { "type": "string", "description": "One-time temporary password (absent if custom password was set)" },
+                        "mustChangePassword": { "type": "boolean", "description": "Whether the user must change password on first login" }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "description": "Bad Request — missing fields or invalid role" },
+          "401": { "description": "Unauthorized" },
+          "403": { "description": "Forbidden — ADMIN only (non-first user)" },
+          "409": { "description": "Conflict — username already exists" }
+        }
+      }
+    },
+    "/auth/signin": {
+      "post": {
+        "summary": "Sign in",
+        "description": "Authenticate with username and password. Returns JWT token.",
+        "tags": ["Authentication"],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["username", "password"],
+                "properties": {
+                  "username": { "type": "string" },
+                  "password": { "type": "string", "format": "password" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Login successful",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": { "type": "boolean" },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "token": { "type": "string", "description": "JWT access token" },
+                        "user": {
+                          "type": "object",
+                          "properties": {
+                            "id": { "type": "string" },
+                            "username": { "type": "string" },
+                            "role": { "type": "string", "enum": ["ADMIN", "DEVELOPER", "USER"] },
+                            "mustChangePassword": { "type": "boolean" }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": { "description": "Unauthorized — invalid credentials" }
+        }
+      }
+    },
+    "/auth/change-password": {
+      "post": {
+        "summary": "Change password",
+        "description": "Change the current user's password. Requires authentication.",
+        "tags": ["Authentication"],
+        "security": [{ "BearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["currentPassword", "newPassword"],
+                "properties": {
+                  "currentPassword": { "type": "string", "format": "password", "description": "Current password" },
+                  "newPassword": { "type": "string", "format": "password", "description": "New password (min 6 characters)" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Password changed" },
+          "400": { "description": "Bad Request — missing fields or weak password" },
+          "401": { "description": "Unauthorized — wrong current password" }
+        }
+      }
+    },
+    "/auth/token-check": {
+      "get": {
+        "summary": "Check token validity",
+        "description": "Validate a JWT or access token via query param or Authorization header. Returns username, role, and expired status. Public endpoint.",
+        "tags": ["Authentication"],
+        "parameters": [
+          {
+            "name": "token",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string" },
+            "description": "JWT or access token. Can also be provided via Authorization: Bearer header."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Token info",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": { "type": "boolean" },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "username": { "type": "string" },
+                        "role": { "type": "string" },
+                        "expired": { "type": "boolean" }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "description": "Bad Request — missing token" }
+        }
+      }
+    },
+    "/auth/users": {
+      "get": {
+        "summary": "List users (admin only)",
+        "description": "Returns all users. Requires ADMIN role.",
+        "tags": ["Authentication"],
+        "security": [{ "BearerAuth": [] }],
+        "responses": {
+          "200": {
+            "description": "List of users",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": { "type": "boolean" },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": { "type": "string" },
+                          "username": { "type": "string" },
+                          "role": { "type": "string", "enum": ["ADMIN", "DEVELOPER", "USER"] },
+                          "isActive": { "type": "boolean" },
+                          "mustChangePassword": { "type": "boolean" },
+                          "createdAt": { "type": "string", "format": "date-time" }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": { "description": "Unauthorized" },
+          "403": { "description": "Forbidden — ADMIN only" }
+        }
+      },
+      "delete": {
+        "summary": "Delete a non-admin user (admin only)",
+        "description": "Permanently deletes a DEVELOPER or USER. ADMIN users cannot be deleted.",
+        "tags": ["Authentication"],
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string" },
+            "description": "User ID to delete"
+          }
+        ],
+        "responses": {
+          "200": { "description": "User deleted" },
+          "400": { "description": "Bad Request — cannot delete ADMIN" },
+          "401": { "description": "Unauthorized" },
+          "403": { "description": "Forbidden — ADMIN only" },
+          "404": { "description": "User not found" }
+        }
+      }
+    },
+    "/auth/change-role": {
+      "put": {
+        "summary": "Change user role (admin only)",
+        "description": "Change the role of a DEVELOPER or USER. ADMIN role cannot be changed or assigned.",
+        "tags": ["Authentication"],
+        "security": [{ "BearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["userId", "role"],
+                "properties": {
+                  "userId": { "type": "string", "description": "User ID to change role for" },
+                  "role": { "type": "string", "enum": ["DEVELOPER", "USER"], "description": "New role" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Role changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": { "type": "boolean" },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "id": { "type": "string" },
+                        "username": { "type": "string" },
+                        "role": { "type": "string", "enum": ["DEVELOPER", "USER"] }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "description": "Bad Request — cannot change ADMIN role" },
+          "401": { "description": "Unauthorized" },
+          "403": { "description": "Forbidden — ADMIN only" },
+          "404": { "description": "User not found" }
+        }
+      }
+    },
+    "/auth/reset-password": {
+      "put": {
+        "summary": "Reset user password (admin only)",
+        "description": "Generate a new temporary password for any user. The user must change it on next login.",
+        "tags": ["Authentication"],
+        "security": [{ "BearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["userId"],
+                "properties": {
+                  "userId": { "type": "string", "description": "User ID to reset password for" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Password reset",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": { "type": "boolean" },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "username": { "type": "string" },
+                        "temporaryPassword": { "type": "string", "description": "New temporary password" }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": { "description": "Unauthorized" },
+          "403": { "description": "Forbidden — ADMIN only" },
+          "404": { "description": "User not found" }
+        }
+      }
+    },
+    "/auth/signout": {
+      "post": {
+        "summary": "Sign out",
+        "description": "Sign out the current user. If using an access token, it will be revoked.",
+        "tags": ["Authentication"],
+        "security": [{ "BearerAuth": [] }],
+        "responses": {
+          "200": { "description": "Signed out" },
+          "401": { "description": "Unauthorized" }
+        }
+      }
+    },
+    "/auth/access-token": {
+      "post": {
+        "summary": "Create access token",
+        "description": "Generate a new access token (agenttask_ format) for API integrations.",
+        "tags": ["Authentication"],
+        "security": [{ "BearerAuth": [] }],
+        "responses": {
+          "201": {
+            "description": "Access token created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": { "type": "boolean" },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "accessToken": { "type": "string", "description": "The access token (agenttask_ prefix)" }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": { "description": "Unauthorized" }
+        }
+      }
     }
   },
   "components": {
@@ -1122,6 +1495,7 @@
     }
   },
   "tags": [
+    {"name": "Authentication", "description": "Authentication endpoints"},
     {"name": "MCP", "description": "MCP JSON-RPC endpoints"},
     {"name": "Tools", "description": "Tool management"},
     {"name": "Health", "description": "Health check endpoints"},

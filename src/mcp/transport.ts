@@ -10,6 +10,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { handleChatPlayground, handleAgentChatGet, handleAgentChatPost } from "../agent/chat.js";
+import authRouter from "../routes/auth.routes.js";
 import integrationRouter from "../routes/integration.routes.js";
 import agentSettingsRouter from "../routes/agentSettings.routes.js";
 import { errorHandler } from "../common/errors.js";
@@ -67,6 +68,9 @@ export function createApp(mcpServer: McpServerWithTools, mcpTransport: Streamabl
       req.rawBody = buf;
     },
   }));
+
+  // ── Auth Routes ──
+  app.use(authRouter);
 
   const openapiSpec = buildOpenApiSpec();
   app.use("/api-docs", swaggerUi.serve, swaggerUi.setup(openapiSpec, {

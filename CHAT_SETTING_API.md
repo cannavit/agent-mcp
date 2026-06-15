@@ -28,7 +28,7 @@ curl 'http://localhost:5010/v1/chat-settings?ownerId=6a2aa5945521c9ac43b29657&ma
   "success": true,
   "data": [
     {
-      "_id": "6a2bffd4651425646119f3b3",
+      "id": "6a2bffd4651425646119f3b3",
       "playgroundId": "c5faf5d4196699a212697b74",
       "name": "testing",
       "mark": "chat",
@@ -78,13 +78,13 @@ curl -X POST 'http://localhost:5010/v1/chat-setting?ownerId=6a2aa5945521c9ac43b2
   }'
 ```
 
-**Response** `201` — Retorna el documento completo de `AgentMemory` con su `_id`.
+**Response** `201` — Retorna el documento completo de `AgentMemory` con su `id`.
 
 ```json
 {
   "success": true,
   "data": {
-    "_id": "6a2bffd4651425646119f3b3",
+    "id": "6a2bffd4651425646119f3b3",
     "playgroundId": "6a2bcef119691357ae9957be",
     "ownerId": "6a2aa5945521c9ac43b29657",
     "mark": "agentTask",
@@ -101,7 +101,7 @@ curl -X POST 'http://localhost:5010/v1/chat-setting?ownerId=6a2aa5945521c9ac43b2
 
 ### `GET /v1/chat-setting`
 
-Obtiene un chat setting por su `_id` de AgentMemory, por `playgroundId`, o por `integrationId`.
+Obtiene un chat setting por su `id` de AgentMemory, por `playgroundId`, o por `integrationId`.
 
 **Query Parameters** (usar solo uno)
 
@@ -111,7 +111,7 @@ Obtiene un chat setting por su `_id` de AgentMemory, por `playgroundId`, o por `
 | `playgroundId` | string | no | Playground ID (AgentMemory key) |
 | `integrationId` | string | no | ID de integración AI |
 
-**Ejemplo — por _id de AgentMemory**
+**Ejemplo — por id de AgentMemory**
 
 ```bash
 curl 'http://localhost:5010/v1/chat-setting?id=6a2bffd4651425646119f3b3'
@@ -123,7 +123,7 @@ curl 'http://localhost:5010/v1/chat-setting?id=6a2bffd4651425646119f3b3'
 {
   "success": true,
   "data": {
-    "_id": "6a2bffd4651425646119f3b3",
+    "id": "6a2bffd4651425646119f3b3",
     "playgroundId": "6a2bcef119691357ae9957be",
     "ownerId": "6a2aa5945521c9ac43b29657",
     "mark": "agentTask",
@@ -143,7 +143,7 @@ curl 'http://localhost:5010/v1/chat-setting?id=6a2bffd4651425646119f3b3'
 
 ### `PUT /v1/chat-setting`
 
-Actualiza un chat setting por `_id` de AgentMemory, por `playgroundId`, o por `integrationId`.
+Actualiza un chat setting por `id` de AgentMemory, por `playgroundId`, o por `integrationId`.
 
 **Query Parameters** (usar solo uno)
 
@@ -153,7 +153,7 @@ Actualiza un chat setting por `_id` de AgentMemory, por `playgroundId`, o por `i
 | `playgroundId` | string | no | Playground ID |
 | `integrationId` | string | no | ID de integración AI |
 
-**Ejemplo — por _id**
+**Ejemplo — por id**
 
 ```bash
 curl -X PUT 'http://localhost:5010/v1/chat-setting?id=6a2bffd4651425646119f3b3' \
@@ -170,7 +170,7 @@ curl -X PUT 'http://localhost:5010/v1/chat-setting?id=6a2bffd4651425646119f3b3' 
 {
   "success": true,
   "data": {
-    "_id": "6a2bffd4651425646119f3b3",
+    "id": "6a2bffd4651425646119f3b3",
     "playgroundId": "6a2bcef119691357ae9957be",
     "ownerId": "6a2aa5945521c9ac43b29657",
     "mark": "chat",
@@ -187,7 +187,7 @@ curl -X PUT 'http://localhost:5010/v1/chat-setting?id=6a2bffd4651425646119f3b3' 
 
 ### `DELETE /v1/chat-setting`
 
-Elimina un chat setting por `_id` de AgentMemory, por `playgroundId`, o por `integrationId`.
+Elimina un chat setting por `id` de AgentMemory, por `playgroundId`, o por `integrationId`.
 
 **Query Parameters** (usar solo uno)
 
@@ -197,7 +197,7 @@ Elimina un chat setting por `_id` de AgentMemory, por `playgroundId`, o por `int
 | `playgroundId` | string | no | Playground ID |
 | `integrationId` | string | no | ID de integración AI |
 
-**Ejemplo — por _id**
+**Ejemplo — por id**
 
 ```bash
 curl -X DELETE 'http://localhost:5010/v1/chat-setting?id=6a2bffd4651425646119f3b3'
@@ -218,8 +218,8 @@ curl -X DELETE 'http://localhost:5010/v1/chat-setting?id=6a2bffd4651425646119f3b
 ```mermaid
 sequenceDiagram
     Frontend->>API: POST /v1/chat-setting?ownerId=X&mark=agentTask
-    Note over API: Crea doc en AgentMemory, retorna _id
-    API-->>Frontend: { _id, playgroundId, ownerId, mark, name }
+    Note over API: Crea doc en AgentMemory, retorna id
+    API-->>Frontend: { id, playgroundId, ownerId, mark, name }
     
     Frontend->>API: POST /v1/agent/chat?promptId=Y&mark=agentTask&ownerId=X
     Note over API: memoryId = "X_agentTask_Y"
@@ -229,14 +229,14 @@ sequenceDiagram
     API-->>Frontend: { response, history, ... }
     
     Frontend->>API: GET /v1/chat-settings?ownerId=X&mark=agentTask
-    API-->>Frontend: [{ _id, playgroundId, name, mark }]
+    API-->>Frontend: [{ id, playgroundId, name, mark }]
     
     Frontend->>API: GET /v1/chat-setting?id=AGENTMEMORY_ID
-    API-->>Frontend: { _id, playgroundId, messages, ... }
+    API-->>Frontend: { id, playgroundId, messages, ... }
     
     Frontend->>API: PUT /v1/chat-setting?id=AGENTMEMORY_ID
     Note over API: Actualiza name, mark
-    API-->>Frontend: { _id, ...datos actualizados }
+    API-->>Frontend: { id, ...datos actualizados }
     
     Frontend->>API: DELETE /v1/chat-setting?id=AGENTMEMORY_ID
     API-->>Frontend: { success: true }

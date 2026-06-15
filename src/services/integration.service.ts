@@ -85,7 +85,7 @@ export async function updateIntegration(id: string, ownerId: string | null, inpu
   if (input.name !== undefined) data.name = input.name || null;
   if (input.type !== undefined) data.type = input.type;
 
-  const updated = await IntegrationModel.findByIdAndUpdate(id, { $set: data }, { new: true }).lean();
+  const updated = await IntegrationModel.findByIdAndUpdate(id, { $set: data }, { returnDocument: "after" }).lean();
   if (!updated) throw createError("Integration not found after update", 404);
   return {
     ...updated,

@@ -27,7 +27,7 @@ export interface AgentPublishConfig {
 }
 
 export async function getAgentPublish(promptId: string): Promise<AgentPublishConfig | null> {
-  const doc = await AgentPublishModel.findOne({ promptId } as any).lean();
+  const doc = await AgentPublishModel.findOne({ promptId } as any).sort({ _v: -1 }).lean();
   if (!doc) return null;
 
   const integration = await IntegrationModel.findById(doc.integrationId).lean();

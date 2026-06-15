@@ -1,4 +1,5 @@
 import { Router, Request, Response, NextFunction } from "express";
+import security from "../auth/security.js";
 import {
   createIntegration,
   listIntegrations,
@@ -17,8 +18,18 @@ import { getAllToolDefinitions, toolCategories } from "../mcp-tools/tools/index.
 
 const router = Router();
 
-function getOwnerId(_req: Request): string | null {
-  return null;
+function getOwnerId(req: Request): string | null {
+  return req.auth?.userId || null;
+}
+
+function mapDoc(doc: any) {
+  if (!doc) return doc;
+  const { _id, ...rest } = doc;
+  return { id: _id, ...rest };
+}
+
+function mapDocs(docs: any[]) {
+  return docs.map(mapDoc);
 }
 
 // ── Chat Settings (without portfolioId) ────────────────────────────────
@@ -35,7 +46,7 @@ async function handleGetChatSetting(req: Request, res: Response, next: NextFunct
         res.status(404).json({ success: false, error: "Chat setting not found" });
         return;
       }
-      res.json({ success: true, data: doc });
+      res.json({ success: true, data: mapDoc(doc) });
       return;
     }
 
@@ -45,7 +56,7 @@ async function handleGetChatSetting(req: Request, res: Response, next: NextFunct
         res.status(404).json({ success: false, error: "Chat setting not found" });
         return;
       }
-      res.json({ success: true, data: doc });
+      res.json({ success: true, data: mapDoc(doc) });
       return;
     }
 
@@ -71,22 +82,23 @@ async function handleUpsertChatSetting(req: Request, res: Response, next: NextFu
       const data = req.body || {};
       const doc = await updateChatSettingById(id, {
         name: data.name,
-        mark: data.mark,
-        ownerId: data.ownerId,
+        mark: data.mark || "chat",
+        ownerId: getOwnerId(req) || "",
+        promptId: data.promptId,
       });
       if (!doc) {
         res.status(404).json({ success: false, error: "Chat setting not found" });
         return;
       }
-      res.json({ success: true, data: doc });
+      res.json({ success: true, data: mapDoc(doc) });
       return;
     }
 
     if (playgroundId) {
       const data = req.body || {};
       await createChatSetting(playgroundId, {
-        ownerId: data.ownerId || req.query.ownerId as string || "",
-        mark: data.mark || req.query.mark as string || "",
+        ownerId: getOwnerId(req) || "",
+        mark: data.mark || req.query.mark as string || "chat",
         name: data.name || "",
       });
       res.json({ success: true, data: { playgroundId } });
@@ -142,21 +154,17 @@ async function handleDeleteChatSetting(req: Request, res: Response, next: NextFu
 
 async function handleCreateChatSetting(req: Request, res: Response, next: NextFunction) {
   try {
-    const ownerId = (req.query.ownerId as string) || req.body.ownerId;
-    const mark = (req.query.mark as string) || req.body.mark || "";
-    const { name, playgroundId } = req.body || {};
+    const ownerId = getOwnerId(req) || "";
+    const mark = (req.query.mark as string) || req.body.mark || "chat";
+    const { name, playgroundId, promptId } = req.body || {};
 
-    if (!ownerId) {
-      res.status(400).json({ success: false, error: "ownerId is required (query or body)" });
-      return;
-    }
     if (!playgroundId) {
       res.status(400).json({ success: false, error: "playgroundId is required in body" });
       return;
     }
 
-    const doc = await createChatSetting(playgroundId, { ownerId, mark, name: name || "" });
-    res.status(201).json({ success: true, data: doc });
+    const doc = await createChatSetting(playgroundId, { ownerId, mark, name: name || "", promptId });
+    res.status(201).json({ success: true, data: mapDoc(doc) });
   } catch (err) {
     next(err);
   }
@@ -164,14 +172,10 @@ async function handleCreateChatSetting(req: Request, res: Response, next: NextFu
 
 async function handleListChatSettings(req: Request, res: Response, next: NextFunction) {
   try {
-    const ownerId = (req.query.ownerId as string) || "";
-    const mark = (req.query.mark as string) || "";
-    if (!ownerId) {
-      res.status(400).json({ success: false, error: "ownerId query parameter is required" });
-      return;
-    }
-    const result = await listChatSettings(ownerId, mark || undefined);
-    res.json({ success: true, data: result });
+    const ownerId = getOwnerId(req) || "";
+    const mark = (req.query.mark as string) || "chat";
+    const result = await listChatSettings(ownerId, mark);
+    res.json({ success: true, data: mapDocs(result) });
   } catch (err) {
     next(err);
   }
@@ -282,15 +286,15 @@ async function handleDeleteIntegration(req: Request, res: Response, next: NextFu
 
 // ── V1 Routes ───────────────────────────────────────────────────────────
 
-router.get("/v1/chat-settings", handleListChatSettings);
-router.get("/v1/chat-setting", handleGetChatSetting);
-router.post("/v1/chat-setting", handleCreateChatSetting);
-router.put("/v1/chat-setting", handleUpsertChatSetting);
-router.delete("/v1/chat-setting", handleDeleteChatSetting);
+router.get("/v1/chat-settings", security.unifiedAuth, handleListChatSettings);
+router.get("/v1/chat-setting", security.unifiedAuth, handleGetChatSetting);
+router.post("/v1/chat-setting", security.unifiedAuth, handleCreateChatSetting);
+router.put("/v1/chat-setting", security.unifiedAuth, handleUpsertChatSetting);
+router.delete("/v1/chat-setting", security.unifiedAuth, handleDeleteChatSetting);
 
-router.get("/v1/chat-setting/playground", handleGetPlaygroundSetting);
-router.put("/v1/chat-setting/playground", handleUpsertPlaygroundSetting);
-router.delete("/v1/chat-setting/playground", handleDeletePlaygroundSetting);
+router.get("/v1/chat-setting/playground", security.unifiedAuth, handleGetPlaygroundSetting);
+router.put("/v1/chat-setting/playground", security.unifiedAuth, handleUpsertPlaygroundSetting);
+router.delete("/v1/chat-setting/playground", security.unifiedAuth, handleDeletePlaygroundSetting);
 
 router.get("/v1/integrations", handleListIntegrations);
 router.post("/v1/integrations", handleCreateIntegration);
@@ -301,9 +305,9 @@ router.delete("/v1/integrations/:id", handleDeleteIntegration);
 // ── Legacy API Compatibility Routes ─────────────────────────────────────
 // Migrated from auth-integrations (port 4020 → port 5010)
 
-router.get("/api/integration/v1/chat-setting/playground", handleGetPlaygroundSetting);
-router.put("/api/integration/v1/chat-setting/playground", handleUpsertPlaygroundSetting);
-router.delete("/api/integration/v1/chat-setting/playground", handleDeletePlaygroundSetting);
+router.get("/api/integration/v1/chat-setting/playground", security.unifiedAuth, handleGetPlaygroundSetting);
+router.put("/api/integration/v1/chat-setting/playground", security.unifiedAuth, handleUpsertPlaygroundSetting);
+router.delete("/api/integration/v1/chat-setting/playground", security.unifiedAuth, handleDeletePlaygroundSetting);
 
 router.get("/api/integrations", handleListIntegrations);
 router.post("/api/integrations", handleCreateIntegration);
