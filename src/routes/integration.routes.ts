@@ -402,6 +402,14 @@ async function handleAvailableModels(req: Request, res: Response, next: NextFunc
               if (meta.family) model.family = meta.family;
               if (meta.contextLimit) model.contextLimit = meta.contextLimit;
               if (meta.outputLimit) model.outputLimit = meta.outputLimit;
+            } else {
+              if (!model.reasoning) {
+                const modes = getReasoningModes(model.id);
+                if (modes) model.reasoning = true;
+              }
+              if (!model.toolCall) {
+                model.toolCall = true;
+              }
             }
           }
         } catch (err) {
@@ -513,7 +521,7 @@ function parseGenericModels(data: any, provider: string, apiUrl: string) {
       id: model.id || model.model_id || "",
       name: model.name || model.id || "",
       provider,
-      reasoning: false,
+      reasoning: !!getReasoningModes(model.id || model.model_id || ""),
       toolCall: !!(model.tools || model.tool_call),
       structuredOutput: !!model.structured_outputs,
       cost: undefined,

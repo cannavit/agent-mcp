@@ -2,15 +2,164 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { Module, type ToolDefinition } from "../base.js";
 import { outlineClient } from "../../services/outline.js";
+import { outlineMcpClient } from "../../services/outline-mcp.js";
+
+type RestFallbackMap = Record<string, (args: Record<string, unknown>) => Promise<unknown>>;
+
+const REST_FALLBACKS: RestFallbackMap = {
+  search: (args) =>
+    outlineClient.searchTitles(
+      args.query as string,
+      (args.limit as number) || 25,
+      0,
+      ((args.statusFilter as string) || "draft,published").split(",").map((s: string) => s.trim()),
+      (args.direction as string) || "ASC",
+      (args.dateFilter as string) || "day",
+    ),
+  read: (args) =>
+    outlineClient.getDocument((args.document_id || args.id || args.documentId) as string),
+  create: (args) =>
+    outlineClient.createDocument(
+      args.title as string,
+      args.text as string,
+      args.collection_id as string | undefined,
+      args.parent_document_id as string | undefined,
+      args.publish !== false,
+    ),
+  update: (args) =>
+    outlineClient.updateDocument((args.id || args.document_id) as string, {
+      title: args.title as string | undefined,
+      text: args.text as string | undefined,
+      publish: args.publish as boolean | undefined,
+      collectionId: args.collection_id as string | undefined,
+    }),
+  list_documents: (args) =>
+    outlineClient.listDocuments(
+      args.collection_id as string | undefined,
+      args.parent_document_id as string | undefined,
+      (args.limit as number) || 25,
+    ),
+  list_collections: (args) =>
+    outlineClient.listCollections(
+      args.query as string | undefined,
+      (args.limit as number) || 25,
+    ),
+};
+
+function convertInputSchema(mcpSchema: {
+  type?: string;
+  properties?: Record<string, unknown>;
+  required?: string[];
+}): Record<string, z.ZodTypeAny> {
+  const shape: Record<string, z.ZodTypeAny> = {};
+  if (mcpSchema.properties) {
+    for (const [key, prop] of Object.entries(mcpSchema.properties)) {
+      const propObj = prop as Record<string, unknown>;
+      const isRequired = mcpSchema.required?.includes(key);
+      const desc = (propObj.description as string) || "";
+
+      let field: z.ZodTypeAny;
+      switch (propObj.type) {
+        case "string":
+          field = z.string().describe(desc);
+          break;
+        case "number":
+        case "integer":
+          field = z.number().describe(desc);
+          break;
+        case "boolean":
+          field = z.boolean().describe(desc);
+          break;
+        case "array":
+          field = z.array(z.unknown()).describe(desc);
+          break;
+        default:
+          field = z.unknown().describe(desc);
+      }
+
+      shape[key] = isRequired ? field : field.optional();
+    }
+  }
+  return shape;
+}
 
 export class OutlineModule extends Module {
   readonly name = "outline";
+  private dynamicTools: ToolDefinition[] | null = null;
 
   register(server: McpServer): void {
-    if (!outlineClient.isConfigured) {
-      console.error("[Outline] OUTLINE_DOC not set — skipping tool registration");
-      return;
+    if (outlineMcpClient.isReady) {
+      this.registerMcpTools(server);
+    } else if (outlineClient.isConfigured) {
+      this.registerRestTools(server);
     }
+  }
+
+  private registerMcpTools(server: McpServer): void {
+    const tools = outlineMcpClient.getCachedTools();
+    this.dynamicTools = outlineMcpClient.getToolDefinitions();
+
+    for (const tool of tools) {
+      const prefixedName = `outline_${tool.name}`;
+      const description = tool.description || `Outline tool: ${tool.name}`;
+
+      const inputSchema = Object.keys(convertInputSchema(tool.inputSchema)).length > 0
+        ? z.object(convertInputSchema(tool.inputSchema))
+        : z.object({}).passthrough();
+
+      server.registerTool(
+        prefixedName,
+        {
+          title: `Outline ${tool.name}`,
+          description,
+          inputSchema,
+          annotations: {
+            readOnlyHint: false,
+            destructiveHint: false,
+            idempotentHint: false,
+            openWorldHint: false,
+          },
+        },
+        async (args: Record<string, unknown>) => {
+          try {
+            const result = await outlineMcpClient.callTool(tool.name, args);
+            const text = result.content
+              ?.map((c) => (c.type === "text" ? c.text : JSON.stringify(c)))
+              .filter(Boolean)
+              .join("\n");
+            return {
+              content: [{ type: "text" as const, text: text || JSON.stringify(result) }],
+              isError: result.isError,
+            };
+          } catch (mcpError: any) {
+            const fallbackHandler = REST_FALLBACKS[tool.name];
+            if (fallbackHandler && outlineClient.isConfigured) {
+              try {
+                const fallbackResult = await fallbackHandler(args);
+                return {
+                  content: [{ type: "text" as const, text: JSON.stringify(fallbackResult, null, 2) }],
+                };
+              } catch (fallbackError: any) {
+                return {
+                  content: [{ type: "text" as const, text: `MCP Error: ${mcpError.message}. REST Fallback Error: ${fallbackError.message}` }],
+                  isError: true,
+                };
+              }
+            }
+            return {
+              content: [{ type: "text" as const, text: `Error: ${mcpError.message}` }],
+              isError: true,
+            };
+          }
+        },
+      );
+    }
+  }
+
+  private registerRestTools(server: McpServer): void {
+    const restToolDefs = this.buildRestToolDefinitions();
+    if (!restToolDefs.length) return;
+
     server.registerTool(
       "outlineSearch",
       {
@@ -161,7 +310,14 @@ export class OutlineModule extends Module {
   }
 
   listTools(): ToolDefinition[] {
+    if (outlineMcpClient.isReady) {
+      return outlineMcpClient.getToolDefinitions();
+    }
     if (!outlineClient.isConfigured) return [];
+    return this.buildRestToolDefinitions();
+  }
+
+  private buildRestToolDefinitions(): ToolDefinition[] {
     return [
       {
         name: "outlineSearch",

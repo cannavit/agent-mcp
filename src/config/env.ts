@@ -9,4 +9,7 @@ export const config = {
   githubToken: process.env.GITHUB_TOKEN,
   outlineApiKey: process.env.OUTLINE_DOC || '',
   outlineUrl: process.env.OUTLINE_URL || 'http://localhost:3001',
+  outlineMcpUrl: process.env.OUTLINE_MCP_URL || (process.env.OUTLINE_URL
+    ? `${process.env.OUTLINE_URL.replace(/\/+$/, '')}/mcp`
+    : 'http://localhost:3001/mcp'),
 };

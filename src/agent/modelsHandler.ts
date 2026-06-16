@@ -1,5 +1,6 @@
 import { config } from "../config/index.js";
 import { getModelsDb, getModelMetaFromDb } from "./utils/modelsDb.js";
+import { getReasoningModes } from "./utils/reasoningModes.js";
 
 interface AvailableModelsQuery {
   integrationId: string;
@@ -109,11 +110,12 @@ export async function handleAvailableModels(req: any, res: any): Promise<void> {
     for (const modelId of modelIds) {
       let meta = getModelMetaFromDb(modelsDb, modelId);
       if (!meta) {
+        const modes = getReasoningModes(modelId);
         meta = {
           id: modelId,
           name: modelId,
-          reasoning: false,
-          tool_call: false,
+          reasoning: !!modes,
+          tool_call: true,
           structured_output: false,
           deprecated: false,
         };

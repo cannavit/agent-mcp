@@ -6,6 +6,20 @@ import { getModelsDb } from "./utils/modelsDb.js";
 import { buildForceSystemPrompt, extractOrGenerateDate } from "../forceSystemPrompt.js";
 import { loadMemoryById, saveMemoryById } from "../memory/agentMemory.js";
 import { getIntegration } from "../services/integration.service.js";
+import { langfuse } from "../services/langfuse.js";
+
+function mapHistory(m: any): any {
+  return {
+    role: m.role,
+    content: m.content,
+    ...(m.tool_call_id ? { tool_call_id: m.tool_call_id } : {}),
+    ...(m.tool_calls ? { tool_calls: m.tool_calls } : {}),
+  };
+}
+
+function filterHistory(m: any): boolean {
+  return m.role !== "tool";
+}
 
 function parseMinimaxToolCalls(content: string): Array<{ name: string; args: Record<string, string> }> {
   const calls: Array<{ name: string; args: Record<string, string> }> = [];
@@ -166,11 +180,19 @@ export async function handleChatPlayground(req: Request, res: Response): Promise
   if (memoryId) {
     try {
       const mem = await loadMemoryById(memoryId);
-      inputHistory.push(...mem.map((m) => ({ role: m.role, content: m.content })));
+      inputHistory.push(...mem.map(mapHistory));
     } catch {}
   }
 
+  let lfTrace: any;
   try {
+    lfTrace = langfuse.trace({
+      id: randomUUID(),
+      name: "playground-chat",
+      input: { prompt: userMessage, systemPrompt, integrationId },
+      metadata: { playgroundId, memoryId, ownerId },
+      sessionId: playgroundId || integrationId,
+    });
     let apiKey: string;
     let baseApiUrl: string;
     let finalModel: string;
@@ -233,7 +255,7 @@ export async function handleChatPlayground(req: Request, res: Response): Promise
 
     const llmMessages: any[] = [
       { role: "system", content: systemPrompt + "\n\n" + buildForceSystemPrompt({ tradeDate: extractOrGenerateDate(userMessage), tools: mcpTools }) },
-    ...(Array.isArray(inputHistory) ? inputHistory.map((m: any) => ({ role: m.role, content: m.content })) : []),
+    ...(Array.isArray(inputHistory) ? inputHistory.filter(filterHistory).map(mapHistory) : []),
     { role: "user", content: userMessage },
   ];
 
@@ -262,7 +284,7 @@ export async function handleChatPlayground(req: Request, res: Response): Promise
 
         const messages: any[] = [
           { role: "system", content: systemPrompt + "\n\n" + buildForceSystemPrompt({ tradeDate: extractOrGenerateDate(userMessage), tools: mcpTools }) },
-          ...(Array.isArray(inputHistory) ? inputHistory.map((m: any) => ({ role: m.role, content: m.content })) : []),
+          ...(Array.isArray(inputHistory) ? inputHistory.filter(filterHistory).map(mapHistory) : []),
           { role: "user", content: userMessage },
         ];
         const allMessages: any[] = [...(Array.isArray(inputHistory) ? inputHistory : [])];
@@ -277,6 +299,12 @@ export async function handleChatPlayground(req: Request, res: Response): Promise
 
         try {
           while (turnCount < MAX_TURNS) {
+            const lfGen = lfTrace.generation({
+              name: `llm-turn-${turnCount}`,
+              model: finalModel,
+              input: { messages: messages.map((m: any) => ({ role: m.role, content: m.content })) },
+              startTime: new Date().toISOString(),
+            });
             const streamRes = await callLLM(messages, mcpTools, true);
             let assistantContent = "";
             let toolCallsDelta: Record<number, any> = {};
@@ -337,6 +365,15 @@ export async function handleChatPlayground(req: Request, res: Response): Promise
               res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: xmlBuffer } }] })}\n\n`);
             }
 
+            lfGen.end({
+              output: assistantContent,
+              usage: {
+                promptTokens: turnUsage?.prompt_tokens,
+                completionTokens: turnUsage?.completion_tokens,
+                totalTokens: turnUsage?.total_tokens,
+              },
+            });
+
             const toolCallsArr = Object.values(toolCallsDelta)
               .filter((tc: any) => tc.id)
               .map((tc: any) => ({
@@ -384,7 +421,13 @@ export async function handleChatPlayground(req: Request, res: Response): Promise
             const rawResults = await Promise.allSettled(
               allToolCalls.map(async (tc: any) => {
                 console.error(`  ⏳ ${tc.name}(${JSON.stringify(tc.args)})`);
+                const lfToolSpan = lfTrace.span({
+                  name: `tool:${tc.name}`,
+                  input: tc.args,
+                  startTime: new Date().toISOString(),
+                });
                 const result = await executeMCPTool(tc.name, tc.args, { authToken });
+                lfToolSpan.end({ output: result });
                 toolResults.push({ name: tc.name, args: tc.args, result });
                 return { tc, result };
               }),
@@ -428,9 +471,16 @@ export async function handleChatPlayground(req: Request, res: Response): Promise
         return;
       }
 
+      const lfGen = lfTrace.generation({
+        name: "llm-call",
+        model: finalModel,
+        input: payload,
+        startTime: new Date().toISOString(),
+      });
       const streamRes = await fetch(llmUrl, { method: "POST", headers: llmHeaders, body: JSON.stringify(payload) });
       if (!streamRes.ok) {
         const errText = await streamRes.text();
+        lfGen.end({ output: errText, level: "ERROR", statusMessage: `HTTP ${streamRes.status}` });
         throw new Error(`LLM API error: ${streamRes.status} - ${errText}`);
       }
 
@@ -471,6 +521,15 @@ export async function handleChatPlayground(req: Request, res: Response): Promise
         }
       }
 
+      lfGen.end({
+        output: fullContent,
+        usage: {
+          promptTokens: streamUsage?.prompt_tokens,
+          completionTokens: streamUsage?.completion_tokens,
+          totalTokens: streamUsage?.total_tokens,
+        },
+      });
+
       const cost = await calculateTokenCost(
         finalModel,
         streamUsage?.prompt_tokens || 0,
@@ -502,7 +561,7 @@ export async function handleChatPlayground(req: Request, res: Response): Promise
       const MAX_TURNS = 5;
       const messages: any[] = [
         { role: "system", content: systemPrompt + "\n\n" + buildForceSystemPrompt({ tradeDate: extractOrGenerateDate(userMessage), tools: mcpTools }) },
-        ...(Array.isArray(inputHistory) ? inputHistory.map((m: any) => ({ role: m.role, content: m.content })) : []),
+        ...(Array.isArray(inputHistory) ? inputHistory.filter(filterHistory).map(mapHistory) : []),
         { role: "user", content: userMessage },
       ];
       let allMessages: any[] = [
@@ -515,6 +574,12 @@ export async function handleChatPlayground(req: Request, res: Response): Promise
       const toolResults: Array<{ name: string; args: any; result: any }> = [];
 
       while (turnCount < MAX_TURNS) {
+        const lfGen = lfTrace.generation({
+          name: `llm-turn-${turnCount}`,
+          model: finalModel,
+          input: { messages: messages.map((m: any) => ({ role: m.role, content: m.content })) },
+          startTime: new Date().toISOString(),
+        });
         const data = await callLLM(messages, mcpTools, false);
         const choice = data.choices?.[0];
         if (!choice) break;
@@ -525,6 +590,14 @@ export async function handleChatPlayground(req: Request, res: Response): Promise
         }
 
         const msg = choice.message;
+        lfGen.end({
+          output: msg.content || "",
+          usage: {
+            promptTokens: data.usage?.prompt_tokens,
+            completionTokens: data.usage?.completion_tokens,
+            totalTokens: data.usage?.total_tokens,
+          },
+        });
         const hasToolCalls = !!(msg.tool_calls?.length || (msg.content && msg.content.includes("<invoke")));
         console.error(`[Playground] LLM response: tool_calls=${hasToolCalls} content_length=${(msg.content || "").length} finish_reason=${choice.finish_reason}`);
 
@@ -545,7 +618,13 @@ export async function handleChatPlayground(req: Request, res: Response): Promise
         const rawResults = await Promise.allSettled(
           toolCalls.map(async (tc: any) => {
             console.error(`  ⏳ ${tc.name}(${JSON.stringify(tc.args)})`);
+            const lfToolSpan = lfTrace.span({
+              name: `tool:${tc.name}`,
+              input: tc.args,
+              startTime: new Date().toISOString(),
+            });
             const result = await executeMCPTool(tc.name, tc.args, { authToken });
+            lfToolSpan.end({ output: result });
             toolResults.push({ name: tc.name, args: tc.args, result });
             return { tc, result };
           }),
@@ -595,15 +674,30 @@ export async function handleChatPlayground(req: Request, res: Response): Promise
       return;
     }
 
+    const lfGen = lfTrace.generation({
+      name: "llm-call",
+      model: finalModel,
+      input: payload,
+      startTime: new Date().toISOString(),
+    });
     const llmRes = await fetch(llmUrl, { method: "POST", headers: llmHeaders, body: JSON.stringify(payload) });
     if (!llmRes.ok) {
       const errText = await llmRes.text();
+      lfGen.end({ output: errText, level: "ERROR", statusMessage: `HTTP ${llmRes.status}` });
       throw new Error(`LLM API error: ${llmRes.status} - ${errText}`);
     }
 
     const llmData: any = await llmRes.json();
     const responseContent = llmData.choices?.[0]?.message?.content || "";
     const usage = llmData.usage;
+    lfGen.end({
+      output: responseContent,
+      usage: {
+        promptTokens: usage?.prompt_tokens,
+        completionTokens: usage?.completion_tokens,
+        totalTokens: usage?.total_tokens,
+      },
+    });
 
     const cost = await calculateTokenCost(
       finalModel,
@@ -624,6 +718,7 @@ export async function handleChatPlayground(req: Request, res: Response): Promise
     res.json({ success: true, data: { response: responseContent, history, model: finalModel, cost } });
 
   } catch (error: any) {
+    if (lfTrace) lfTrace.update({ output: { error: error.message }, level: "ERROR" });
     if (!res.headersSent) {
       res.status(500).json({ error: "Internal Error", message: error.message });
     } else {

@@ -5,9 +5,11 @@ import { config } from "./config/index.js";
 import { createMcpServer } from "./mcp/server.js";
 import { createApp, createTransport, shutdownScheduler, startStdioServer } from "./mcp/transport.js";
 import { seedAdminUser } from "./services/auth.service.js";
+import { outlineMcpClient } from "./services/outline-mcp.js";
 import { TradingModule } from "./modules/trading/index.js";
 import { GitHubModule } from "./modules/github/index.js";
 import { OutlineModule } from "./modules/outline/index.js";
+import { langfuse } from "./services/langfuse.js";
 
 process.on("uncaughtException", (err) => {
   console.error("[FATAL] Uncaught exception:", err);
@@ -38,6 +40,15 @@ async function main() {
     console.error("[AUTH] Failed to seed admin user:", (err as Error)?.message);
   }
 
+  if (outlineMcpClient.isConfigured) {
+    try {
+      await outlineMcpClient.initialize();
+      console.error("[Outline MCP] Connected, tools cached:", outlineMcpClient.getCachedTools().length);
+    } catch (err) {
+      console.error("[Outline MCP] Connection failed, will use REST fallback:", (err as Error)?.message);
+    }
+  }
+
   const modules = [
     new TradingModule(),
     new GitHubModule(),
@@ -58,8 +69,10 @@ async function main() {
     const gracefulShutdown = async (signal: string) => {
       console.error(`\n[${signal}] Shutting down gracefully...`);
       serverInstance.close();
+      await outlineMcpClient.close();
       await shutdownScheduler();
       await mongoose.disconnect();
+      langfuse.shutdown();
       process.exit(0);
     };
 

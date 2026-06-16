@@ -1,5 +1,6 @@
-import type { MCPTool } from "./types.js";
+import type { MCPTool, MCPToolDefinition, MCPToolInputSchema } from "./types.js";
 import { outlineClient } from "../../services/outline.js";
+import { outlineMcpClient } from "../../services/outline-mcp.js";
 
 export const outlineSearchTool: MCPTool = {
   name: "outlineSearch",
@@ -175,7 +176,7 @@ export const outlineListDocumentsTool: MCPTool = {
   },
 };
 
-export const outlineToolDefinitions = [
+const outlineStaticDefinitions: MCPToolDefinition[] = [
   { name: outlineSearchTool.name, description: outlineSearchTool.description, inputSchema: outlineSearchTool.inputSchema },
   { name: outlineGetDocumentTool.name, description: outlineGetDocumentTool.description, inputSchema: outlineGetDocumentTool.inputSchema },
   { name: outlineCreateDocumentTool.name, description: outlineCreateDocumentTool.description, inputSchema: outlineCreateDocumentTool.inputSchema },
@@ -183,3 +184,64 @@ export const outlineToolDefinitions = [
   { name: outlineListCollectionsTool.name, description: outlineListCollectionsTool.description, inputSchema: outlineListCollectionsTool.inputSchema },
   { name: outlineListDocumentsTool.name, description: outlineListDocumentsTool.description, inputSchema: outlineListDocumentsTool.inputSchema },
 ];
+
+const staticOutlineToolNames = outlineStaticDefinitions.map((t) => t.name);
+
+export function getOutlineDefinitions(): MCPToolDefinition[] {
+  if (outlineMcpClient.isReady) {
+    const mcpDefs = outlineMcpClient.getToolDefinitions();
+    return mcpDefs.length > 0 ? mcpDefs : outlineStaticDefinitions;
+  }
+  return outlineStaticDefinitions;
+}
+
+export function getStaticOutlineToolNames(): string[] {
+  return staticOutlineToolNames;
+}
+
+export function getOutlineToolNames(): string[] {
+  if (outlineMcpClient.isReady) {
+    return outlineMcpClient.getToolDefinitions().map((t) => t.name);
+  }
+  return staticOutlineToolNames;
+}
+
+function normalizeProps(properties: Record<string, unknown> | undefined): MCPToolInputSchema["properties"] {
+  const result: MCPToolInputSchema["properties"] = {};
+  if (!properties) return result;
+  for (const [key, val] of Object.entries(properties)) {
+    const prop = val as Record<string, unknown> || {};
+    const propType = (prop.type as string) || "string";
+    result[key] = {
+      type: propType,
+      description: (prop.description as string) || "",
+      ...(propType === "array" && prop.items ? { items: prop.items as Record<string, unknown> } : {}),
+    };
+  }
+  return result;
+}
+
+export function getDynamicOutlineTools(): MCPTool[] {
+  if (!outlineMcpClient.isReady) return [];
+  return outlineMcpClient.getCachedTools().map((tool) => ({
+    name: `outline_${tool.name}`,
+    description: tool.description || `Outline tool: ${tool.name}`,
+    inputSchema: {
+      type: "object",
+      properties: normalizeProps(tool.inputSchema.properties),
+      required: tool.inputSchema.required || [],
+    },
+    handler: async (input) => {
+      try {
+        const result = await outlineMcpClient.callTool(tool.name, input);
+        const text = result.content
+          ?.map((c: any) => (c.type === "text" ? c.text : JSON.stringify(c)))
+          .filter(Boolean)
+          .join("\n");
+        return text || JSON.stringify(result);
+      } catch (error: any) {
+        return { success: false, error: error.message };
+      }
+    },
+  }));
+}

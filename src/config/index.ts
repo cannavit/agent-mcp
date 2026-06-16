@@ -13,10 +13,11 @@ export const config = {
   database: {
     url: process.env.DATABASE_URL || "mongodb://localhost:27017/KnowledgeBase?authSource=admin&directConnection=true",
   },
-  integrationApi: {
-    url: process.env.AUTH_INTEGRATION || "http://localhost:4020",
-  },
+ 
   aesSecret: process.env.AES_ENCRYPT_SECRET || "default-secret-change-in-production-32chars",
+  integrationApi: {
+    url: process.env.BACKEND_API_URL || "http://agent-rag:3000",
+  },
 };
 
 export default config;

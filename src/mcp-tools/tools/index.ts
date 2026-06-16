@@ -14,13 +14,15 @@ import {
   outlineUpdateDocumentTool,
   outlineListCollectionsTool,
   outlineListDocumentsTool,
-  outlineToolDefinitions,
+  getOutlineDefinitions,
+  getOutlineToolNames,
+  getDynamicOutlineTools,
 } from "./outline.js";
 
 import { apiLog } from "../../services/logger.js";
 import type { MCPTool, MCPToolDefinition, MCPToolRegistry } from "./types.js";
 
-export const mcpToolRegistry: MCPToolRegistry = {
+const staticRegistry: MCPToolRegistry = {
   customKnowledgeBase: customKnowledgeBaseTool,
   gitHubSearchIssues: gitHubSearchIssuesTool,
   gitHubIssueDetails: gitHubIssueDetailsTool,
@@ -35,18 +37,31 @@ export const mcpToolRegistry: MCPToolRegistry = {
   outlineListDocuments: outlineListDocumentsTool,
 };
 
+function getFullRegistry(): MCPToolRegistry {
+  const dynamic = getDynamicOutlineTools();
+  if (dynamic.length > 0) {
+    const { outlineSearch, outlineGetDocument, outlineCreateDocument, outlineUpdateDocument, outlineListCollections, outlineListDocuments, ...rest } = staticRegistry;
+    return {
+      ...rest,
+      ...Object.fromEntries(dynamic.map((t) => [t.name, t])),
+    };
+  }
+  return staticRegistry;
+}
+
 export function getAllToolDefinitions(): MCPToolDefinition[] {
-  return [customKnowledgeBaseDefinition, ...gitHubToolDefinitions, ...outlineToolDefinitions];
+  return [customKnowledgeBaseDefinition, ...gitHubToolDefinitions, ...getOutlineDefinitions()];
 }
 
 export function getToolDefinition(name: string): MCPToolDefinition | undefined {
-  const tool = mcpToolRegistry[name];
+  const registry = getFullRegistry();
+  const tool = registry[name];
   if (!tool) return undefined;
   return { name: tool.name, description: tool.description, inputSchema: tool.inputSchema };
 }
 
 export function getTool(name: string): MCPTool | undefined {
-  return mcpToolRegistry[name];
+  return getFullRegistry()[name];
 }
 
 export async function executeMCPTool(
@@ -54,9 +69,10 @@ export async function executeMCPTool(
   input: Record<string, unknown>,
   context?: { portfolioId?: string; tradeDate?: string; authToken?: string },
 ): Promise<unknown> {
-  const tool = mcpToolRegistry[toolName];
+  const registry = getFullRegistry();
+  const tool = registry[toolName];
   if (!tool) {
-    throw new Error(`Tool not found: ${toolName}. Available: ${Object.keys(mcpToolRegistry).join(", ")}`);
+    throw new Error(`Tool not found: ${toolName}. Available: ${Object.keys(registry).join(", ")}`);
   }
   if (!tool.handler) {
     throw new Error(`Tool ${toolName} has no handler defined`);
@@ -72,6 +88,10 @@ export async function executeMCPTool(
   }
 }
 
+function getOutlineCategoryTools(): string[] {
+  return getOutlineToolNames();
+}
+
 export const toolCategories = {
   knowledge: { name: "Knowledge", description: "Knowledge base search tool", tools: ["customKnowledgeBase"] },
   github: {
@@ -82,7 +102,9 @@ export const toolCategories = {
   outline: {
     name: "Outline Wiki",
     description: "Read, search, create, and update documentation in Outline wiki",
-    tools: ["outlineSearch", "outlineGetDocument", "outlineCreateDocument", "outlineUpdateDocument", "outlineListCollections", "outlineListDocuments"],
+    get tools(): string[] {
+      return getOutlineCategoryTools();
+    },
   },
 };
 

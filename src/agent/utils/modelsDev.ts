@@ -66,6 +66,8 @@ export function getModelsDevProviderKey(normalizedName: string): string | null {
     moonshotai: ['moonshot', 'moonshotai', 'kimi'],
     zhipuai: ['zhipuai', 'zhipu'],
     opencode: ['opencode'],
+    vllm: ['vllm', 'vllmendpoint'],
+    llamacpp: ['llamacpp', 'llamacppserver', 'llama'],
   };
 
   for (const [key, aliases] of Object.entries(providerMapping)) {

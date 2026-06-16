@@ -1,9 +1,4 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
-
-vi.hoisted(() => {
-  process.env.AUTH_INTEGRATION = "http://127.0.0.1:18999";
-});
-
 import mongoose from "mongoose";
 import { randomUUID } from "node:crypto";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
