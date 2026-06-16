@@ -7,6 +7,15 @@ import {
   gitHubFindResolvedIssuesTool,
   gitHubToolDefinitions,
 } from "./github.js";
+import {
+  outlineSearchTool,
+  outlineGetDocumentTool,
+  outlineCreateDocumentTool,
+  outlineUpdateDocumentTool,
+  outlineListCollectionsTool,
+  outlineListDocumentsTool,
+  outlineToolDefinitions,
+} from "./outline.js";
 
 import { apiLog } from "../../services/logger.js";
 import type { MCPTool, MCPToolDefinition, MCPToolRegistry } from "./types.js";
@@ -18,10 +27,16 @@ export const mcpToolRegistry: MCPToolRegistry = {
   gitHubIssueComments: gitHubIssueCommentsTool,
   gitHubLatestOpenIssues: gitHubLatestOpenIssuesTool,
   gitHubFindResolvedIssues: gitHubFindResolvedIssuesTool,
+  outlineSearch: outlineSearchTool,
+  outlineGetDocument: outlineGetDocumentTool,
+  outlineCreateDocument: outlineCreateDocumentTool,
+  outlineUpdateDocument: outlineUpdateDocumentTool,
+  outlineListCollections: outlineListCollectionsTool,
+  outlineListDocuments: outlineListDocumentsTool,
 };
 
 export function getAllToolDefinitions(): MCPToolDefinition[] {
-  return [customKnowledgeBaseDefinition, ...gitHubToolDefinitions];
+  return [customKnowledgeBaseDefinition, ...gitHubToolDefinitions, ...outlineToolDefinitions];
 }
 
 export function getToolDefinition(name: string): MCPToolDefinition | undefined {
@@ -63,6 +78,11 @@ export const toolCategories = {
     name: "GitHub Issues",
     description: "Search and explore GitHub issues, discussions, and resolved solutions",
     tools: ["gitHubSearchIssues", "gitHubIssueDetails", "gitHubIssueComments", "gitHubLatestOpenIssues", "gitHubFindResolvedIssues"],
+  },
+  outline: {
+    name: "Outline Wiki",
+    description: "Read, search, create, and update documentation in Outline wiki",
+    tools: ["outlineSearch", "outlineGetDocument", "outlineCreateDocument", "outlineUpdateDocument", "outlineListCollections", "outlineListDocuments"],
   },
 };
 

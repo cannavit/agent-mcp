@@ -7,6 +7,7 @@ import { createApp, createTransport, shutdownScheduler, startStdioServer } from 
 import { seedAdminUser } from "./services/auth.service.js";
 import { TradingModule } from "./modules/trading/index.js";
 import { GitHubModule } from "./modules/github/index.js";
+import { OutlineModule } from "./modules/outline/index.js";
 
 process.on("uncaughtException", (err) => {
   console.error("[FATAL] Uncaught exception:", err);
@@ -40,6 +41,7 @@ async function main() {
   const modules = [
     new TradingModule(),
     new GitHubModule(),
+    new OutlineModule(),
   ];
 
   const server = createMcpServer(modules);

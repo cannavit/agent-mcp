@@ -96,13 +96,14 @@ export const gitHubIssueCommentsTool: MCPTool = {
 
 export const gitHubLatestOpenIssuesTool: MCPTool = {
   name: 'gitHubLatestOpenIssues',
-  description: 'Get the latest N open issues from a repository, sorted by creation date.',
+  description: 'Get the latest N issues from a repository, sorted by creation date. Filter by state: open or closed.',
   inputSchema: {
     type: 'object',
     properties: {
       owner: { type: 'string', description: 'Repository owner (default: kubernetes)' },
       repo: { type: 'string', description: 'Repository name (default: kubernetes)' },
       per_page: { type: 'number', description: 'Number of issues (default: 20)' },
+      state: { type: 'string', description: 'Issue state: open or closed (default: open)' },
     },
     required: [],
   },
@@ -110,9 +111,10 @@ export const gitHubLatestOpenIssuesTool: MCPTool = {
     const owner = (input.owner as string) || DEFAULT_OWNER;
     const repo = (input.repo as string) || DEFAULT_REPO;
     const per_page = (input.per_page as number) || 20;
+    const state = (input.state as string) || 'open';
 
-    const result = await apiGetLatestOpenIssues(owner, repo, per_page);
-    const items = result.items.map((i) => pick(i, 'number', 'title', 'user', 'comments', 'created_at', 'html_url'));
+    const result = await apiGetLatestOpenIssues(owner, repo, per_page, state);
+    const items = result.items.map((i) => pick(i, 'number', 'title', 'state', 'user', 'comments', 'created_at', 'html_url'));
     return JSON.stringify({ total_count: result.total_count, items }, null, 2);
   },
 };

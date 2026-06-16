@@ -101,20 +101,21 @@ export class GitHubModule extends Module {
     server.registerTool(
       "gitHubLatestOpenIssues",
       {
-        title: "GitHub Latest Open Issues",
-        description: "Get the latest N open issues from a repository, sorted by creation date.",
+        title: "GitHub Latest Issues",
+        description: "Get the latest N issues from a repository, sorted by creation date. Filter by state: open or closed.",
         inputSchema: {
           owner: z.string().optional().describe("Repository owner (default: kubernetes)"),
           repo: z.string().optional().describe("Repository name (default: kubernetes)"),
           per_page: z.number().optional().describe("Number of issues (default: 20)"),
+          state: z.string().optional().describe("Issue state: open or closed (default: open)"),
         },
         annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       },
-        async ({ owner, repo, per_page }) => {
+        async ({ owner, repo, per_page, state }) => {
         try {
-          const result = await getLatestOpenIssues(owner || DEFAULT_OWNER, repo || DEFAULT_REPO, per_page || 20);
+          const result = await getLatestOpenIssues(owner || DEFAULT_OWNER, repo || DEFAULT_REPO, per_page || 20, state || 'open');
           const items = result.items.map((i) => ({
-            number: i.number, title: i.title, author: i.user?.login,
+            number: i.number, title: i.title, state: i.state, author: i.user?.login,
             comments: i.comments, created_at: i.created_at, url: i.html_url,
           }));
           return { content: [{ type: "text" as const, text: JSON.stringify({ total_count: result.total_count, items }, null, 2) }] };
@@ -196,13 +197,14 @@ export class GitHubModule extends Module {
       },
       {
         name: "gitHubLatestOpenIssues",
-        description: "Get the latest N open issues from a repository, sorted by creation date.",
+        description: "Get the latest N issues from a repository, sorted by creation date. Filter by state: open or closed.",
         inputSchema: {
           type: "object",
           properties: {
             owner: { type: "string", description: "Repository owner (default: kubernetes)" },
             repo: { type: "string", description: "Repository name (default: kubernetes)" },
             per_page: { type: "number", description: "Number of issues (default: 20)" },
+            state: { type: "string", description: "Issue state: open or closed (default: open)" },
           },
           required: [],
         },

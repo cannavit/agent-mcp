@@ -7,4 +7,6 @@ export const config = {
   authJwtSecret: process.env.AUTH_JWT_SECRET || '',
   redisUri: process.env.REDIS_URI,
   githubToken: process.env.GITHUB_TOKEN,
+  outlineApiKey: process.env.OUTLINE_DOC || '',
+  outlineUrl: process.env.OUTLINE_URL || 'http://localhost:3001',
 };

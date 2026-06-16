@@ -12,6 +12,40 @@ export interface AgentTaskPayload {
 let worker: Worker | null = null;
 
 async function processAgentTask(job: Job<AgentTaskPayload>): Promise<void> {
+  const { type, data } = job.data;
+
+  if (type === 'http-request' && data) {
+    const { url, method, headers, body } = data as {
+      url: string;
+      method: string;
+      headers: Record<string, string>;
+      body?: unknown;
+    };
+
+    console.log(`[AgentTask Worker] Executing ${method} ${url}`);
+
+    const fetchOptions: RequestInit = {
+      method,
+      headers: headers || {},
+    };
+
+    if (body && method !== 'GET' && method !== 'HEAD') {
+      fetchOptions.body = typeof body === 'string' ? body : JSON.stringify(body);
+      if (!headers['content-type'] && !headers['Content-Type']) {
+        (fetchOptions.headers as Record<string, string>)['content-type'] = 'application/json';
+      }
+    }
+
+    const response = await fetch(url, fetchOptions);
+
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+    }
+
+    console.log(`[AgentTask Worker] ${method} ${url} -> ${response.status}`);
+    return;
+  }
+
   console.log(`[AgentTask Worker] Processing job ${job.id}:`, JSON.stringify(job.data));
 }
 

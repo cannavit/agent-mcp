@@ -16,6 +16,13 @@ import agentSettingsRouter from "../routes/agentSettings.routes.js";
 import { errorHandler } from "../common/errors.js";
 import { type SchedulerInstance, setupScheduler } from "../scheduler/index.js";
 import {
+  listSchedulerTasks,
+  getSchedulerTask,
+  createSchedulerTask,
+  updateSchedulerTask,
+  deleteSchedulerTask,
+} from "../scheduler/schedulerTaskHandler.js";
+import {
   handleListPrompts,
   handleGetPrompt,
   handleCreatePrompt,
@@ -149,6 +156,13 @@ export function createApp(mcpServer: McpServerWithTools, mcpTransport: Streamabl
 
   // ── Task status SSE stream ──
   app.get("/api/v1/task/status/stream", security.unifiedAuth, handleTaskStatusStream);
+
+  // ── HTTP Scheduler Task CRUD ──
+  app.get("/v1/scheduler-task", security.unifiedAuth, listSchedulerTasks);
+  app.get("/v1/scheduler-task/:id", security.unifiedAuth, getSchedulerTask);
+  app.post("/v1/scheduler-task", security.unifiedAuth, createSchedulerTask);
+  app.put("/v1/scheduler-task/:id", security.unifiedAuth, updateSchedulerTask);
+  app.delete("/v1/scheduler-task/:id", security.unifiedAuth, deleteSchedulerTask);
 
   scheduler = setupScheduler(app, "/dash");
 

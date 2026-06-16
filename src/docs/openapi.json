@@ -1482,6 +1482,266 @@
           "401": { "description": "Unauthorized" }
         }
       }
+    },
+    "/v1/scheduler-task": {
+      "get": {
+        "summary": "List scheduler tasks",
+        "description": "Lista todos los job schedulers registrados en BullMQ.",
+        "tags": ["Scheduler"],
+        "security": [{ "BearerAuth": [] }],
+        "responses": {
+          "200": {
+            "description": "Lista de schedulers",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": { "type": "boolean" },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": { "type": "string" },
+                          "cron": { "type": "string", "nullable": true },
+                          "count": { "type": "integer", "nullable": true },
+                          "tz": { "type": "string", "nullable": true },
+                          "data": { "type": "object", "nullable": true },
+                          "opts": { "type": "object", "nullable": true }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": { "description": "Unauthorized" },
+          "503": { "description": "Redis no configurado — scheduler deshabilitado" }
+        }
+      },
+      "post": {
+        "summary": "Create HTTP scheduler task",
+        "description": "Crea un job scheduler en BullMQ que ejecuta un HTTP call repetitivo según una expresión cron. Usa queue.upsertJobScheduler() internamente. El name es mandatorio y se usa como jobId. Si ya existe, se actualiza.",
+        "tags": ["Scheduler"],
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [
+          {
+            "name": "cron",
+            "in": "query",
+            "required": true,
+            "schema": { "type": "string" },
+            "description": "Expresión cron estándar de 5 campos. Ej: 30 * * * * (minuto :30 de cada hora)"
+          },
+          {
+            "name": "count",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "integer" },
+            "description": "Límite máximo de ejecuciones. Si se omite, se repite indefinidamente."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["name", "url", "method"],
+                "properties": {
+                  "name": { "type": "string", "description": "Nombre único del scheduler. Mandatorio. Se usa como jobId en BullMQ." },
+                  "url": { "type": "string", "format": "uri", "description": "URL completa del HTTP call a ejecutar" },
+                  "method": { "type": "string", "enum": ["GET", "POST", "PUT", "DELETE", "PATCH", "HEAD"], "description": "Método HTTP" },
+                  "headers": { "type": "object", "description": "Cabeceras HTTP adicionales (Authorization, Content-Type, etc.)", "additionalProperties": { "type": "string" } },
+                  "body": { "type": "object", "description": "Body para métodos POST/PUT. Se serializa a JSON automáticamente." },
+                  "description": { "type": "string", "description": "Descripción opcional del scheduler" }
+                }
+              },
+              "example": {
+                "name": "check-tools",
+                "url": "http://localhost:5010/tools",
+                "method": "GET",
+                "headers": {
+                  "accept": "application/json",
+                  "authorization": "Bearer <token>"
+                },
+                "description": "Verificar tools cada hora"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Scheduler creado o actualizado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "message": { "type": "string" },
+                    "name": { "type": "string" },
+                    "cron": { "type": "string" },
+                    "count": { "type": "integer", "nullable": true }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "description": "Bad Request — parámetros requeridos faltantes (cron, name, url, method)" },
+          "401": { "description": "Unauthorized" },
+          "503": { "description": "Redis no configurado — scheduler deshabilitado" }
+        }
+      }
+    },
+    "/v1/scheduler-task/{id}": {
+      "get": {
+        "summary": "Get scheduler task by ID",
+        "description": "Obtiene un scheduler específico por su nombre (id).",
+        "tags": ["Scheduler"],
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string" },
+            "description": "Nombre del scheduler (jobId)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Scheduler encontrado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": { "type": "boolean" },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "name": { "type": "string" },
+                        "cron": { "type": "string", "nullable": true },
+                        "count": { "type": "integer", "nullable": true },
+                        "tz": { "type": "string", "nullable": true },
+                        "data": { "type": "object", "nullable": true },
+                        "opts": { "type": "object", "nullable": true }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Scheduler no encontrado" },
+          "503": { "description": "Redis no configurado — scheduler deshabilitado" }
+        }
+      },
+      "put": {
+        "summary": "Update scheduler task",
+        "description": "Actualiza un scheduler existente. El id se toma del path parameter.",
+        "tags": ["Scheduler"],
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string" },
+            "description": "Nombre del scheduler a actualizar"
+          },
+          {
+            "name": "cron",
+            "in": "query",
+            "required": true,
+            "schema": { "type": "string" },
+            "description": "Nueva expresión cron"
+          },
+          {
+            "name": "count",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "integer" },
+            "description": "Nuevo límite de ejecuciones"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["url", "method"],
+                "properties": {
+                  "url": { "type": "string", "format": "uri", "description": "URL del HTTP call" },
+                  "method": { "type": "string", "enum": ["GET", "POST", "PUT", "DELETE", "PATCH", "HEAD"], "description": "Método HTTP" },
+                  "headers": { "type": "object", "additionalProperties": { "type": "string" } },
+                  "body": { "type": "object" },
+                  "description": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Scheduler actualizado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "message": { "type": "string" },
+                    "name": { "type": "string" },
+                    "cron": { "type": "string" },
+                    "count": { "type": "integer", "nullable": true }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "description": "Bad Request — parámetros requeridos faltantes" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Scheduler no encontrado" },
+          "503": { "description": "Redis no configurado — scheduler deshabilitado" }
+        }
+      },
+      "delete": {
+        "summary": "Delete scheduler task",
+        "description": "Elimina un scheduler de BullMQ. Los jobs pendientes no se eliminan, pero no se crearán nuevos.",
+        "tags": ["Scheduler"],
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string" },
+            "description": "Nombre del scheduler a eliminar"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Scheduler eliminado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": { "type": "boolean" },
+                    "message": { "type": "string" }
+                  }
+                }
+              }
+            }
+          },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Scheduler no encontrado" },
+          "503": { "description": "Redis no configurado — scheduler deshabilitado" }
+        }
+      }
     }
   },
   "components": {
@@ -1502,6 +1762,7 @@
     {"name": "Agent", "description": "Agent chat endpoints"},
     {"name": "Integrations", "description": "Provider integration management"},
     {"name": "Chat Settings", "description": "Chat and playground configuration"},
-    {"name": "Models", "description": "Available models, MCP tools and reasoning modes"}
+    {"name": "Models", "description": "Available models, MCP tools and reasoning modes"},
+    {"name": "Scheduler", "description": "BullMQ-based HTTP scheduler tasks"}
   ]
 }

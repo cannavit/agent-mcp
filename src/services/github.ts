@@ -70,8 +70,8 @@ export function getIssueComments(owner: string, repo: string, issueNumber: numbe
   return request<GitHubComment[]>(`/repos/${owner}/${repo}/issues/${issueNumber}/comments?per_page=${perPage}&sort=created&order=asc`);
 }
 
-export function getLatestOpenIssues(owner: string, repo: string, perPage = 20): Promise<SearchResult> {
-  const q = `repo:${owner}/${repo} is:issue state:open`;
+export function getLatestOpenIssues(owner: string, repo: string, perPage = 20, state = 'open'): Promise<SearchResult> {
+  const q = `repo:${owner}/${repo} is:issue state:${state}`;
   return request<SearchResult>(`/search/issues?q=${encodeURIComponent(q)}&per_page=${perPage}&sort=created&order=desc`);
 }
 
