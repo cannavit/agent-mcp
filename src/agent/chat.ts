@@ -292,12 +292,21 @@ export async function handleChatPlayground(req: Request, res: Response): Promise
 
         const toolResults: Array<{ name: string; args: any; result: any }> = [];
         let turnCount = 0;
-        const MAX_TURNS = 5;
+        const MAX_TURNS = 15;
         let finalResponse = "";
         let totalInputTokens = 0;
         let totalOutputTokens = 0;
 
         try {
+          let lastWrite = Date.now();
+          const heartbeatTimer = setInterval(() => {
+            if (Date.now() - lastWrite >= 15000) {
+              try { res.write(": heartbeat\n\n"); } catch {}
+              lastWrite = Date.now();
+            }
+          }, 15000);
+          const heartbeatWrap = (cb: () => void) => { cb(); lastWrite = Date.now(); };
+
           while (turnCount < MAX_TURNS) {
             const lfGen = lfTrace.generation({
               name: `llm-turn-${turnCount}`,
@@ -339,13 +348,13 @@ export async function handleChatPlayground(req: Request, res: Response): Promise
                   xmlBuffer = filtered.xmlBuffer;
                   if (filtered.content) {
                     assistantContent += filtered.content;
-                    res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: filtered.content } }] })}\n\n`);
+                    heartbeatWrap(() => res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: filtered.content } }] })}\n\n`));
                   }
                 }
 
                 const reason = delta.reasoning_content || delta.reasoning;
                 if (reason) {
-                  res.write(`data: ${JSON.stringify({ type: "reasoning", data: reason })}\n\n`);
+                  heartbeatWrap(() => res.write(`data: ${JSON.stringify({ type: "reasoning", data: reason })}\n\n`));
                 }
 
                 if (delta.tool_calls) {
@@ -362,7 +371,7 @@ export async function handleChatPlayground(req: Request, res: Response): Promise
 
             if (xmlBuffer && !xmlBuffer.includes("<invoke")) {
               assistantContent += xmlBuffer;
-              res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: xmlBuffer } }] })}\n\n`);
+              heartbeatWrap(() => res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: xmlBuffer } }] })}\n\n`));
             }
 
             lfGen.end({
@@ -493,6 +502,14 @@ export async function handleChatPlayground(req: Request, res: Response): Promise
       let streamUsage: any = null;
       const reader = streamRes.body!.getReader();
       const decoder = new TextDecoder();
+      let lastWrite = Date.now();
+      const heartbeatTimer = setInterval(() => {
+        if (Date.now() - lastWrite >= 15000) {
+          try { res.write(": heartbeat\n\n"); } catch {}
+          lastWrite = Date.now();
+        }
+      }, 15000);
+      const heartbeatWrap = (cb: () => void) => { cb(); lastWrite = Date.now(); };
 
       while (true) {
         const { done, value } = await reader.read();
@@ -512,14 +529,15 @@ export async function handleChatPlayground(req: Request, res: Response): Promise
           const delta = parsed.choices?.[0]?.delta;
           if (delta?.content) {
             fullContent += delta.content;
-            res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: delta.content } }] })}\n\n`);
+            heartbeatWrap(() => res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: delta.content } }] })}\n\n`));
           }
           const reason = delta?.reasoning_content || delta?.reasoning;
           if (reason) {
-            res.write(`data: ${JSON.stringify({ type: "reasoning", data: reason })}\n\n`);
+            heartbeatWrap(() => res.write(`data: ${JSON.stringify({ type: "reasoning", data: reason })}\n\n`));
           }
         }
       }
+      clearInterval(heartbeatTimer);
 
       lfGen.end({
         output: fullContent,
@@ -558,7 +576,7 @@ export async function handleChatPlayground(req: Request, res: Response): Promise
       let totalOutputTokens = 0;
 
       // ── Normal LLM-driven MCP flow ──
-      const MAX_TURNS = 5;
+      const MAX_TURNS = 10;
       const messages: any[] = [
         { role: "system", content: systemPrompt + "\n\n" + buildForceSystemPrompt({ tradeDate: extractOrGenerateDate(userMessage), tools: mcpTools }) },
         ...(Array.isArray(inputHistory) ? inputHistory.filter(filterHistory).map(mapHistory) : []),

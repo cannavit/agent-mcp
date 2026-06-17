@@ -65,6 +65,8 @@ async function main() {
       console.error(`MCP Server running on http://${config.host}:${config.port}`);
       console.error(`Modules registered: ${modules.map((m) => m.name).join(", ")}`);
     });
+    serverInstance.requestTimeout = 0;
+    serverInstance.headersTimeout = 0;
 
     const gracefulShutdown = async (signal: string) => {
       console.error(`\n[${signal}] Shutting down gracefully...`);
